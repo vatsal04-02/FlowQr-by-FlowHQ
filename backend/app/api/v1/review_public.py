@@ -367,7 +367,7 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
         if tried_fast:
             try:
                 for body, lang in fast_round(provider, inp, languages=langs, styles=styles, shape=start, previous=previous, stats=stats,
-                                             **{k: v for k, v in common.items() if k != "language"}):
+                                             variety_key=str(tenant.id), category_label=bctx.category_label, **{k: v for k, v in common.items() if k != "language"}):
                     shown.append({"text": body, "lang": lang})
                     if len(shown) == 1:
                         first_ms = int((time.monotonic() - started) * 1000)
@@ -418,8 +418,8 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
         db.commit()
     else:
         accept(shown)
-    log_.info("review_timing fast=%s prepared_ms=%s first_suggestion_ms=%s total_ms=%s calls=%s", tried_fast, prepared_ms, first_ms,
-              int((time.monotonic() - started) * 1000), (getattr(provider, "usage", None) or {}).get("calls"))
+    log_.warning("review_timing fast=%s prepared_ms=%s first_suggestion_ms=%s total_ms=%s calls=%s shapes=%s worn=%s", tried_fast, prepared_ms, first_ms,  # production logs from WARNING up
+                 int((time.monotonic() - started) * 1000), (getattr(provider, "usage", None) or {}).get("calls"), stats.get("shapes"), stats.get("worn"))
     out = _draft_payload(session, draft, ai_status="ok")
     # One optional question, only when they gave very little (a single topic, no words). The draft is already written: answering is never required.
     out["follow_up"] = follow_up_for([t.id for t in chosen], session.rating, session.language, inp.free_text())

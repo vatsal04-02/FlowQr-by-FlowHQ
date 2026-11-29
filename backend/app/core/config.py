@@ -245,6 +245,7 @@ class Settings(BaseSettings):
     review_suggestions_per_round: int = 2  # REVIEW_SUGGESTIONS_PER_ROUND: how many different suggestions one AI round shows (1 or 2). 1 = the single draft of before. One round counts as ONE AI version for the per-visit and monthly allowances
     review_hinglish_chance: float = 0.4  # REVIEW_HINGLISH_CHANCE: chance (0-1) that the second suggestion of a round is Hinglish (Hindi in English letters), when the business offers Hindi. 0 = never
     review_fast_tenants: str = ""  # REVIEW_FAST_TENANTS: business ids (comma separated) or "all" that get the one-call streamed review round (api/v1/review_public.py); empty = nobody
+    review_variety: bool = True  # REVIEW_VARIETY: the one-call round uses services/ai/review_style.py (writing shapes + worn-wording dictionary). false = the earlier prompt
     review_max_refinements: int = 15  # times a customer can change stars/topics and have the draft rewritten in one session (the page does this automatically)
     # Direct submission to Google from inside FlowQR. NOT AVAILABLE: needs Google partner/API approval that is not publicly obtainable (docs/GOOGLE_DIRECT_REVIEWS.md).
     # Even "approved" does nothing until a real, verified implementation is registered in services/review_submit/google_direct.py.

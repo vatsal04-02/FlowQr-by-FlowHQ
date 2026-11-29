@@ -1,0 +1,383 @@
+{
+ "version": 6,
+ "entries": [
+  {
+   "phrase": "I had an amazing experience",
+   "category": "opening",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "I was really happy with",
+   "category": "opening",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "I was really pleased with",
+   "category": "opening",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "I was really impressed with",
+   "category": "opening",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "I was impressed with",
+   "category": "opening",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "What I liked about",
+   "category": "opening",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "As for the",
+   "category": "opening",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "The overall experience was excellent",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "The service was top-notch",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "A wonderful experience",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "Exceptional service",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "A seamless experience",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "Truly outstanding",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "pleasant experience",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "good value for my money",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "Great selection",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "polite and attentive",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "made the whole process",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "The staff was very helpful and friendly",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "really impressed",
+   "category": "adjective",
+   "severity": "low",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "really pleased",
+   "category": "adjective",
+   "severity": "low",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "From start to finish",
+   "category": "transition",
+   "severity": "medium",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "On top of that",
+   "category": "transition",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "Highly recommended",
+   "category": "recommendation",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "I couldn't be happier",
+   "category": "closing",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "went above and beyond",
+   "category": "closing",
+   "severity": "high",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "I am extremely satisfied",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "named by the owner as AI-sounding",
+   "language": "en"
+  },
+  {
+   "phrase": "which I appreciated",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "which was a nice bonus",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "Happy with my experience",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "felt fair for what",
+   "category": "structure",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "for what I found",
+   "category": "structure",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "for what was offered",
+   "category": "structure",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "en"
+  },
+  {
+   "phrase": "experience accha laga",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "hinglish"
+  },
+  {
+   "phrase": "main khush raha",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "hinglish"
+  },
+  {
+   "phrase": "कुल मिलाकर",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "hi"
+  },
+  {
+   "phrase": "मेरा अनुभव शानदार रहा",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "repeated in FlowQR's own suggestions (audit 2026-11-29)",
+   "language": "hi"
+  },
+  {
+   "phrase": "I really liked the product",
+   "category": "opening",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "seen in evaluation run 1, retail, 2026-11-29",
+   "language": "en"
+  },
+  {
+   "phrase": "Happy with my visit",
+   "category": "closing",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "seen in evaluation run 1, retail, 2026-11-29",
+   "language": "en"
+  },
+  {
+   "phrase": "My experience with",
+   "category": "opening",
+   "severity": "medium",
+   "status": "prohibited",
+   "added": "2026-11-29",
+   "reason": "seen in evaluation run 1, retail, 2026-11-29",
+   "language": "en"
+  },
+  {
+   "phrase": "solid collection",
+   "category": "generic_praise",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "seen in evaluation run 1, retail, 2026-11-29",
+   "language": "en"
+  },
+  {
+   "phrase": "I was really impressed",
+   "category": "opening",
+   "severity": "medium",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "seen in evaluation run 1, retail, 2026-11-29",
+   "language": "en"
+  }
+ ]
+}
