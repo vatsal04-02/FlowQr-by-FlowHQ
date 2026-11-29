@@ -888,16 +888,54 @@ def _split_reviews(pieces):
         buffer += piece
         while SPLIT_LINE in buffer or "\n" in buffer:
             head, buffer = re.split(rf"{SPLIT_LINE}|\n", buffer, maxsplit=1)
-            buffer = buffer.lstrip("#")
-            if head.strip():
-                yield head.strip()
-    if buffer.strip():
-        yield buffer.strip()
+            head = head.strip().strip("#").strip()  # a separator cut across two pieces leaves "##" behind: that is not a review
+            if head:
+                yield head
+    tail = buffer.strip().strip("#").strip()
+    if tail:
+        yield tail
+
+
+# ------------------------------------------------------------------------------------------------ a typed "one thing you noticed" (English): grounded by rule, not by a second model call
+_PLAIN_WORDS = set(("a an the i my me we our us it its this that these those there here they them their he him his she her you your is am are was were be been being to of for in on at "
+                    "with and but so or as from by also very really quite too just some any all one two while when though although however because not no never did do does done had have has "
+                    "got get which who what where how more most much less than then if after before about into out up over again only even still well good nice fine okay ok bit little "
+                    "found find think thought liked like noticed notice shop store place can could would was wasn't weren't isn't aren't didn't don't doesn't couldn't wouldn't it's i'm i've "
+                    "overall").split()) - {"overall"}
+
+
+def only_their_words(text: str, inp: ReviewInput, business_name: str) -> str | None:
+    """The first word in `text` that is neither the customer's, a tapped topic's, the business name's nor a small joining word; None when there is none.
+    A suggestion made only of those cannot introduce a person, thing, action or result the customer did not mention."""
+    given = re.findall(r"[a-z']+", " ".join([inp.free_text(), *inp.topics, *inp.topic_alts, *inp.topic_ok, business_name]).lower())
+    exact, stems = set(given), {w[:4] for w in given if len(w) >= 4}
+    for w in re.findall(r"[a-z']+", text.lower().replace("\u2019", "'")):
+        if w not in _PLAIN_WORDS and w not in exact and not (len(w) >= 4 and w[:4] in stems):
+            return w
+    return None
+
+
+def own_sentence(detail: str) -> str | None:
+    """The customer's own words as a suggestion: spacing, first capital and a full stop only. None when there is too little to be a sentence."""
+    text = " ".join(detail.split())
+    if word_count(text) < 3:
+        return None
+    text = text[0].upper() + text[1:]
+    return text if text[-1] in ".!?\u0964" else text + ("\u0964" if _DEVANAGARI.search(text) else ".")
+
+
+def detail_language(detail: str, chosen: str) -> str:
+    """Write in the language the customer typed: Hindi script, Hindi in English letters, or English. Anything unclear keeps the page's language."""
+    if _DEVANAGARI.search(detail):
+        return "hi"
+    if len(re.findall(_ROMAN_HINDI, detail, re.I)) >= 2:
+        return "hinglish"
+    return "en" if re.search(r"[A-Za-z]{3,}", detail) else chosen
 
 
 def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str], styles: list[str], business_name: str, stats: dict, category: str | None = None,
                location_name: str | None = None, previous: tuple[str, ...] = (), context_text: str = "", offered_terms: tuple[str, ...] = (), recent: tuple[str, ...] = (),
-               avoid: tuple[str, ...] = (), shape: int | None = None, variety_key: str = "", category_label: str = "", category_key: str = ""):
+               avoid: tuple[str, ...] = (), shape: int | None = None, variety_key: str = "", category_label: str = "", category_key: str = "", detail: str = ""):
     """Yield (text, language) for each suggestion of ONE streamed call that passes the rules. No rewrite: a suggestion that fails is dropped (after deleting an unsupported wrap-up where that is enough).
 
     Checks are those of generate_review with two deliberate differences: resemblance to OTHER customers' reviews is not enforced (copies still are), and the AI fact-check runs only where the written rules
@@ -931,6 +969,9 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
                                            topic_words=tuple(dict.fromkeys(w for w in re.findall(r"[a-z]{4,}", " ".join([*inp.topics, *inp.topic_alts]).lower()) if w not in _STOP)))
         if previous:
             prompt += "\nThis customer already saw these; write something clearly different: " + " | ".join(previous[-3:])
+        if detail and english_only:  # the phrase lists are left out to keep this prompt no longer than a tap-only one
+            prompt = "\n".join(line for line in prompt.split("\n") if not line.startswith(("Worn-out wording", "Already written", "Recent reviews of this business", "The only describing words")))
+            prompt += "\nThe customer typed what they noticed. Keep THEIR words for it, with no synonyms and nothing added; use only small joining words around them."
         stats["shapes"] = [s.id for s in shapes]
         stats["patterns"] = [r["id"] for r in used_patterns]
         stats["retrieved"] = [r["id"] for r in found]
@@ -978,7 +1019,13 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
                         continue
             if worn:
                 stats.setdefault("worn", []).extend(e["phrase"] for e in worn)
-        if lang == "hinglish" or (settings.review_verify_with_ai and (lang != "en" or inp.typed_words())):
+        by_rule = bool(detail) and lang == "en" and not settings.review_detail_ai_check
+        if by_rule and (extra := only_their_words(text, inp, business_name)):
+            stats["rejects_rules"] += 1
+            stats["reason"] = "uses words the customer did not"
+            stats.setdefault("extra_words", []).append(extra)
+            continue
+        if not by_rule and (lang == "hinglish" or (settings.review_verify_with_ai and (lang != "en" or inp.typed_words()))):
             if verify_grounded(provider, inp, text):
                 stats["rejects_factcheck"] += 1
                 stats["reason"] = "includes statements the customer did not make"

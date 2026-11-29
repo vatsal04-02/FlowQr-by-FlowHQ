@@ -106,6 +106,24 @@ def patterns(ctx: AuthContext = Depends(require_platform_admin)):
     return {"feedback_totals": dict(totals), "patterns": [{**r, "feedback": dict(stats.get(r["id"], {}))} for r in records]}
 
 
+@router.get("/detail-usage")
+def detail_usage(ctx: AuthContext = Depends(require_platform_admin)):
+    """How often the optional "one thing you noticed" field is used and what customers then do. Counts and lengths only."""
+    kinds = ("draft_generated", "draft_regenerated", "detail_used", "draft_with_detail", "suggestion_accepted", "suggestion_edited", "suggestion_replaced")
+    rows = ctx.db.execute(select(ReviewEvent.session_id, ReviewEvent.event_type, ReviewEvent.suggestion_id).where(ReviewEvent.event_type.in_(kinds), ReviewEvent.is_bot.is_(False))
+                          .order_by(ReviewEvent.created_at.desc()).limit(20000)).all()
+    with_detail = {s for s, kind, _ in rows if kind == "detail_used"}
+    generated = {s for s, kind, _ in rows if kind in ("draft_generated", "draft_regenerated", "draft_with_detail")}
+    lengths = [int(n) for _, kind, n in rows if kind == "detail_used" and n and n.isdigit()]
+    outcome: dict[str, Counter] = {"with_detail": Counter(), "without_detail": Counter()}
+    for s, kind, _ in rows:
+        if kind.startswith("suggestion_"):
+            outcome["with_detail" if s in with_detail else "without_detail"][kind] += 1
+    return {"visits_with_suggestions": len(generated), "visits_using_detail": len(generated & with_detail),
+            "usage_rate": round(len(generated & with_detail) / len(generated), 3) if generated else 0.0,
+            "average_characters": round(sum(lengths) / len(lengths)) if lengths else 0, "outcome": {k: dict(v) for k, v in outcome.items()}}
+
+
 @router.post("/patterns")
 def add(body: NewPattern, request: Request, ctx: AuthContext = Depends(require_platform_admin)):
     try:

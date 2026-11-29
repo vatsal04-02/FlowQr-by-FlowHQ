@@ -147,6 +147,7 @@ class GenerateIn(BaseModel):
     (no AI call, words optional). The three structured fields are the previous multi-question form, still accepted."""
 
     text: str | None = Field(default=None, max_length=1200)
+    detail: str | None = Field(default=None, max_length=300)  # optional "one thing you noticed" field
     mode: Literal["ai", "manual"] = "ai"
     suggestions: list[str] = Field(default_factory=list, max_length=8)  # ids of the topic chips the customer picked (topics, not claims)
     sentiment: Literal["good", "okay", "not_good"] | None = None  # what they think of those topics; optional if they also write something
@@ -325,6 +326,7 @@ class RefineIn(BaseModel):
     rating: int = Field(ge=1, le=5)
     suggestions: list[str] = Field(default_factory=list, max_length=8)
     text: str | None = Field(default=None, max_length=1200)
+    detail: str | None = Field(default=None, max_length=300)
     language: Language | None = None
 
     @field_validator("suggestions")

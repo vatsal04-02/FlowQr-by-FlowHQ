@@ -33,7 +33,7 @@ from app.services.review_suggestions import SENTIMENTS, follow_up_for, meaning_o
 from app.services.ai import health as ai_health
 from app.services.ai import review_knowledge
 from app.services.ai.review_generate import (
-    CLARIFY, RATING_SENTIMENT, NeedsMoreDetail, ReviewDraftRejected, ReviewInput, clean_field, fast_round, generate_review, is_too_vague,
+    CLARIFY, RATING_SENTIMENT, NeedsMoreDetail, ReviewDraftRejected, ReviewInput, clean_field, detail_language, fast_round, generate_review, is_too_vague, own_sentence,
 )
 from app.services.ai_usage import estimate_cost, log_generation, metered, quota_exceeded
 from app.services.review_submit import SubmitRequest, SubmitUnavailable, provider_for
@@ -263,6 +263,11 @@ def round_styles(base: str, allowed: list[str], n: int) -> list[str]:
     return ([base] + others + [base] * n)[:n]
 
 
+def _detail(value: str | None) -> str:
+    """The optional "one thing you noticed": cleaned, capped, with e-mail addresses, phone numbers and links masked BEFORE it is stored or sent anywhere."""
+    return privacy.redact(clean_field(value, 300))
+
+
 def _fast_enabled(tenant_id) -> bool:
     chosen = {p.strip().lower() for p in (settings.review_fast_tenants or "").split(",") if p.strip()}
     return "all" in chosen or str(tenant_id) in chosen
@@ -365,11 +370,14 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
         shown: list[dict] = []
         prepared_ms, first_ms = int((time.monotonic() - started) * 1000), None
         tried_fast = fast and provider.can_stream
+        detail = ci.get("detail") or ""
+        if detail:  # write in the language they typed
+            langs = [detail_language(detail, session.language)] * len(langs)
         if tried_fast:
             review_knowledge.refresh()  # cached: reads the database at most once every few minutes
             try:
                 for body, lang in fast_round(provider, inp, languages=langs, styles=styles, shape=start, previous=previous, stats=stats,
-                                             variety_key=str(tenant.id), category_label=bctx.category_label, category_key=bctx.category_key, **{k: v for k, v in common.items() if k != "language"}):
+                                             detail=detail, variety_key=str(tenant.id), category_label=bctx.category_label, category_key=bctx.category_key, **{k: v for k, v in common.items() if k != "language"}):
                     entry = {"text": body, "lang": lang}
                     if stats.get("shown_patterns") and stats["shown_patterns"][-1]:
                         entry["pattern"] = stats["shown_patterns"][-1]  # stored with the suggestion for feedback statistics; never sent to the page
@@ -381,8 +389,19 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
             except NeedsMoreDetail:
                 raise
             except AIUnavailable:
-                if not shown:
+                if not shown and not own_sentence(detail):
                     raise
+            # their own sentence is always a truthful option: it fills the second place (or the first) without another model call
+            own = own_sentence(detail)
+            if own and len(shown) < n and own.lower().rstrip(".!?") not in {e["text"].lower().rstrip(".!?") for e in shown}:
+                entry = {"text": own, "lang": detail_language(detail, session.language), "pattern": "own_words"}
+                shown.append(entry)
+                if len(shown) == 1:
+                    first_ms = int((time.monotonic() - started) * 1000)
+                    accept(shown)
+                yield {"text": own, "lang": entry["lang"], "session_id": session.session_identifier}
+            if detail and shown:
+                text = shown[0]["text"]
         if not shown:
           try:
             text = write(0, previous, stats=stats, allow_similar=True)
@@ -415,6 +434,8 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
         return fail("error", UNAVAILABLE_MESSAGE, "unavailable", f"{exc.code}: {exc}", exc.code in RETRYABLE)
 
     ai_health.clear()
+    if ci.get("detail"):
+        svc.record_event(db, campaign, "draft_with_detail", ip=ip, ua=ua, session=session)
     if saved:  # streamed: add the later suggestions and the token counts, which arrive at the end of the stream
         draft.suggestions = list(shown)
         used = getattr(provider, "usage", None) or {}
@@ -470,7 +491,11 @@ def generate(public_id: str, body: GenerateIn, request: Request, db: Session = D
         customer_input["suggestions"] = picked
         if sentiment:
             customer_input["sentiment"] = sentiment
-    typed = " ".join([text, *legacy.values()]).strip()
+    detail = _detail(body.detail) if not manual else ""
+    if detail:  # the writer reads it with anything else they typed; kept separately too, so it can be treated as their account of the visit
+        customer_input["detail"] = detail
+        customer_input["text"] = " ".join(p for p in (detail, text) if p)[:1200]
+    typed = " ".join([detail, text, *legacy.values()]).strip()
 
     if not manual and not picked and not typed:
         raise HTTPException(status_code=422, detail="Pick at least one thing that applies, or write a few words about your visit first.")
@@ -485,6 +510,9 @@ def generate(public_id: str, body: GenerateIn, request: Request, db: Session = D
 
     session, draft = _create_session(db, campaign, tenant, language=language, style=style, customer_input=customer_input, rating=body.rating, picked=picked,
                                      manual=manual, ip=ip, ua=ua)
+    if detail:
+        svc.record_event(db, campaign, "detail_used", ip=ip, ua=ua, session=session, suggestion_id=str(len(detail)))  # the length only, never the words
+        db.commit()
     if manual:
         return _draft_payload(session, draft, ai_status="manual")
     return _run_generation(request, db, campaign, tenant, loc, session, draft, ip=ip, ua=ua)
@@ -524,12 +552,19 @@ def refine(public_id: str, body: RefineIn, request: Request, db: Session = Depen
     if body.language and body.language in bctx.languages:
         session.language = body.language
     picked = [s for s in dict.fromkeys(body.suggestions) if s in {t.id for t in bctx.topics}]
-    text = clean_field(body.text, 1200)
+    detail = _detail(body.detail)
+    text = " ".join(p for p in (detail, clean_field(body.text, 1200)) if p)[:1200]
     if not picked and is_too_vague(text):
         raise HTTPException(status_code=422, detail="Pick at least one thing that applies, or write a few words first.")
     for topic_id in (s for s in picked if s not in (ci.get("suggestions") or [])):  # topics newly chosen: counted once each, ids only
         svc.record_event(db, campaign, "suggestion_selected", ip=ip, ua=ua, session=session, suggestion_id=topic_id)
+    if detail and detail != ci.get("detail"):
+        svc.record_event(db, campaign, "detail_used", ip=ip, ua=ua, session=session, suggestion_id=str(len(detail)))
     ci["text"], ci["refinements"] = text, int(ci.get("refinements") or 0) + 1
+    if detail:
+        ci["detail"] = detail
+    else:
+        ci.pop("detail", None)
     if picked:
         ci["suggestions"], ci["sentiment"] = picked, RATING_SENTIMENT[body.rating]
     else:

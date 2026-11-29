@@ -86,6 +86,8 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
   const [ask, setAsk] = useState(false);              // permission prompt: replace the customer's edited text with a rewrite?
   const [undo, setUndo] = useState<string | null>(null);
   const [followUp, setFollowUp] = useState<string | null>(null);
+  const [detail, setDetail] = useState("");            // optional "one thing you noticed": never required
+  const [usedDetail, setUsedDetail] = useState("");    // the detail the current suggestion was written from
   const [session, setSession] = useState<string | null>(null);
   const [handoff, setHandoff] = useState<Handoff>(null);
   const [copiedFlash, setCopiedFlash] = useState(false);
@@ -100,6 +102,7 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
   const [submitState, setSubmitState] = useState<null | "sending" | "done" | "failed">(null);
 
   const textRef = useRef(text); textRef.current = text;
+  const detailRef = useRef(detail); detailRef.current = detail;
   const aiRef = useRef(aiText); aiRef.current = aiText;
   const undoAi = useRef<string | null>(null);  // the suggestion that was highlighted before a switch, so Undo puts the highlight back too
   const sessionRef = useRef(session); sessionRef.current = session;
@@ -177,7 +180,8 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
   // ---------------------------------------------------------------- automatic drafting
   /** Rewrite from the customer's stars + topics. Their own words (anything in the box the AI did not write) go in as their words; text the AI wrote never does. */
   const refine = useCallback(async (replaceEdits: boolean) => {
-    if (rating === null || picked.length === 0) return;
+    const noticed = detailRef.current.trim().slice(0, 300);
+    if (rating === null || (picked.length === 0 && !noticed)) return;
     const mine = edited() ? textRef.current.trim().slice(0, 1200) : "";
     const before = textRef.current;
     const id = ++req.current;
@@ -196,10 +200,11 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
       performance.mark?.("review:request");
       let r: DraftResp | null = null;
       if (sessionRef.current) {
-        try { r = await apiStream<DraftResp>(`/public/reviews/${campaignId}/refine`, { session_id: sessionRef.current, rating, suggestions: picked, text: mine, language: lang }, early); }
+        try { r = await apiStream<DraftResp>(`/public/reviews/${campaignId}/refine`, { session_id: sessionRef.current, rating, suggestions: picked, text: mine, detail: noticed || undefined, language: lang }, early); }
         catch (e) { if (!(e instanceof ApiError && (e.status === 404 || e.status === 410))) throw e; setSession(null); sessionRef.current = null; }
       }
-      if (!r) r = await apiStream<DraftResp>(`/public/reviews/${campaignId}/generate`, { mode: "ai", rating, suggestions: picked, text: mine, language: lang }, early);
+      if (!r) r = await apiStream<DraftResp>(`/public/reviews/${campaignId}/generate`, { mode: "ai", rating, suggestions: picked, text: mine, detail: noticed || undefined, language: lang }, early);
+      if (id === req.current) setUsedDetail(noticed);
       performance.mark?.("review:done");
       if (id !== req.current) return; // a newer change superseded this one
       if (r.session_id) { setSession(r.session_id); sessionRef.current = r.session_id; }
@@ -432,6 +437,20 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
               </div>
             </div>
           )}
+
+          {/* ---------------------------------------------- optional detail: never required, and typing alone never calls the AI */}
+          <div className="fq-rise" style={{ ["--d" as string]: "110ms" }}>
+            <label htmlFor="detail" className="block text-[15px] font-bold text-ink">{t.detailTitle}</label>
+            <p id="detail-hint" className="mt-0.5 text-[12.5px] leading-snug text-ink-500">{t.detailHint}</p>
+            <textarea id="detail" rows={2} maxLength={300} value={detail} onChange={(e) => setDetail(e.target.value)} placeholder={t.detailPh} aria-describedby="detail-hint" data-testid="detail"
+              className={clsx("mt-2 block w-full resize-none rounded-2xl border-[1.5px] border-[#CFCDC5] bg-white px-3.5 py-2.5 text-[16px] leading-[1.5] text-ink placeholder:text-[14px] placeholder:text-ink-400", ring)} />
+            <div className="mt-1.5 flex min-h-6 items-center justify-between gap-3">
+              <span className="text-[12px] text-ink-500" aria-live="polite">{detail.length > 0 ? `${detail.length}/300` : ""}</span>
+              {detail.trim() !== "" && detail.trim() !== usedDetail && rating !== null && !busy && (left === null || left > 0) && (
+                <button type="button" onClick={() => void refine(true)} data-testid="use-detail" className={clsx(primary, "!min-h-11 !px-4 !text-sm")}>{t.detailUse}</button>
+              )}
+            </div>
+          </div>
 
           {/* ---------------------------------------------- the review card: the suggestion is here before they do anything else */}
           <div className="fq-rise rv-card rounded-[22px] p-[2px]" style={{ ["--d" as string]: "130ms" }}>

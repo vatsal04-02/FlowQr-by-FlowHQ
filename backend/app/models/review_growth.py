@@ -17,7 +17,7 @@ CAMPAIGN_STATUSES = ("active", "paused", "archived")
 EVENT_TYPES = (
     "scan", "feedback_submitted", "suggestion_selected", "ai_requested", "manual_selected", "needs_more", "draft_generated", "draft_regenerated",
     "generation_failed", "draft_approved", "review_copied", "google_redirect", "review_submitted", "review_submit_failed",
-    "suggestion_accepted", "suggestion_edited", "suggestion_replaced",
+    "suggestion_accepted", "suggestion_edited", "suggestion_replaced", "detail_used", "draft_with_detail",
 )
 
 
