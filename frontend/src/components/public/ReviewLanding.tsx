@@ -103,6 +103,7 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
 
   const textRef = useRef(text); textRef.current = text;
   const detailRef = useRef(detail); detailRef.current = detail;
+  const usedDetailRef = useRef(usedDetail); usedDetailRef.current = usedDetail;
   const aiRef = useRef(aiText); aiRef.current = aiText;
   const undoAi = useRef<string | null>(null);  // the suggestion that was highlighted before a switch, so Undo puts the highlight back too
   const sessionRef = useRef(session); sessionRef.current = session;
@@ -138,7 +139,7 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
           if (s && Date.now() - s.ts < 24 * 3600 * 1000 && typeof s.text === "string" && s.text.trim()) { // coming back (from Google, or after a refresh): the review is exactly as they left it
             restored = true;
             if (d.generator.languages.includes(s.lang)) startLang = s.lang;
-            setText(s.text); setAiText(s.aiText ?? ""); setOrigin(s.origin ?? "none"); setRating(s.rating ?? null); setPicked(Array.isArray(s.picked) ? s.picked : []);
+            setText(s.text); setAiText(s.aiText ?? ""); setOrigin(s.origin ?? "none"); setRating(s.rating ?? null); setPicked(Array.isArray(s.picked) ? s.picked : []); setDetail(s.detail ?? ""); setUsedDetail(s.usedDetail ?? "");
             if (s.handoff) setHandoff({ copied: s.copied ?? null, returned: true });
           }
         } catch { /* private mode or blocked storage: start fresh */ }
@@ -161,6 +162,7 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
     try {
       window.localStorage.setItem(STORE(campaignId), JSON.stringify({
         text: textRef.current, aiText: aiRef.current, origin: originRef.current, rating: ratingRef.current, picked: pickedRef.current, lang: langRef.current,
+        detail: detailRef.current, usedDetail: usedDetailRef.current,
         handoff: o.handoff ?? !!handoffRef.current, copied: o.copied !== undefined ? o.copied : handoffRef.current?.copied ?? null, ts: Date.now(),
       }));
     } catch { /* storage unavailable */ }
@@ -343,8 +345,11 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
   const chips = page.suggestions;
   const reviewUrl = page.review_url;
   const isEdited = text.trim() !== "" && text.trim() !== aiText.trim();
+  // the customer's own sentence, only tidied (capital, full stop), is labelled as theirs rather than as AI writing
+  const bare = (v: string) => v.replace(/\s+/g, " ").trim().replace(/[.!?\u0964]+$/, "").toLowerCase();
+  const isOwnWords = [detail, usedDetail].some((d) => bare(d) !== "" && bare(d) === bare(text));
   const badge = handoff?.copied ? { icon: Check, text: t.badgeCopied } : isEdited || (origin === "none" && text.trim()) ? { icon: Pencil, text: t.badgeEdited }
-    : origin === "refined" ? { icon: Sparkles, text: t.badgeRefined } : null;
+    : origin === "refined" ? (isOwnWords ? { icon: Pencil, text: t.badgeOwn } : { icon: Sparkles, text: t.badgeRefined }) : null;
   const ready2go = text.trim().length >= MIN_CHARS;
   const busy = loading !== null;
 

@@ -377,7 +377,7 @@ _QUALITIES = (r"\b(appealing|enjoyable|friendly|kind|polite|courteous|patient|kn
 _FLOURISH = (r"\b(overall|all in all|in summary|in conclusion|on the whole|to sum up|everything|everyone|highly|definitely|absolutely|nothing (?:particularly|really|much|to complain|special)|"
              r"expectations?|than (?:i |we )?expected|(?:what|as) (?:i|we) expected|throughout|whole experience|rest of my (?:time|stay|visit)|(?:positive|good) tone|(?:good|positive|great|lasting) impression|"
              r"(?:made|makes|making) (?:a )?(?:positive |real )?difference|(?:made|makes|making) (?:the|my|it) (?:whole |entire )?(?:experience|visit|stay|time|day)|liked my (?:visit|stay)|memorable|remarkable|notable|stood out|added to|my satisfaction|nice visit|good visit|great visit|nice stay|good stay|worth it|my time (?:there|here|at)|"
-             r"what was needed|as expected|nothing more|(?:good|great|nice|positive|pleasant|enjoyable|satisfying) (?:shopping|dining) experience|(?:experience|visit) (?:more )?(?:enjoyable|pleasant|worthwhile)|felt (?:good|great|happy|positive)|a (?:good|great|nice) experience)\b"
+             r"what was needed|as expected|nothing more|caught my (?:attention|eye)|(?:good|great|nice|positive|pleasant|enjoyable|satisfying) (?:shopping|dining) experience|(?:experience|visit) (?:more )?(?:enjoyable|pleasant|worthwhile)|felt (?:good|great|happy|positive)|a (?:good|great|nice) experience)\b"
              r"|कुल मिलाकर|सब कुछ|सभी कुछ|उम्मीद|यादगार|संतुष्टि|मेरा अनुभव|यह अनुभव|इस अनुभव|यहाँ का अनुभव|यहां का अनुभव|अच्छा अनुभव|अनुभव (?:अच्छा|अच्छी|पसंद|रहा)")
 # How MUCH there was is a fact only the customer has: a tapped "Product range" does not say there was plenty of it.
 _AMOUNT = (r"\b(plenty|(?:wide|huge|large|vast|broad) (?:range|variety|selection|choice|collection)|lots? of|a lot of|so many|many (?:options|choices|items|products|models)|numerous|"
@@ -702,7 +702,7 @@ def _passes(text: str, inp: ReviewInput, soft_ok: bool, **validate_kwargs) -> bo
 
 
 # The other half of the same habit: a wrap-up tacked on after a comma ("..., which made the visit better", "..., making it a nice experience overall").
-_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so|offering|with)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
+_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so|offering|with|especially)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
 _WRAPUP_WORDS = r"\b(?:overall|better|worthwhile|a plus)\b"
 
 
@@ -861,11 +861,22 @@ def generate_review(provider: LLMProvider, inp: ReviewInput, *, language: str, s
 _NOT_SWAPPABLE = {"patient", "detail"}  # also nouns or verbs: swapping them could break the sentence
 
 
+_AMOUNT_OF_GOODS = (r"\b(?:(?:a |an )?(?:(?:good|great|nice|wide|huge|large|vast|decent) )?(?:variety|range|selection) of (?:items|options|choices|things)(?: available| to choose from)?"
+                    r"|(?:plenty|lots|a lot|a variety) of (?:items|options|choices|products)(?: available| to choose from)?|many (?:different )?(?:items|options|choices|products)(?: available| to choose from)?)\b")
+_GOODS_TOPIC = r"range|selection|collection|product|menu"
+
+
 def _plain_words(text: str, inp: ReviewInput) -> str:
     """For a positive review: replace a describing word nobody chose ("modern", "appealing", "impressive") with "good". It can only say LESS than the draft did. The result is validated like any other."""
     if inp.sentiment != "good":
         return text
     given = inp.text().lower()
+    # "a variety of items available" -> "a good selection": it says how good the selection was, which they tapped, and no longer how much there was
+    if re.search(_GOODS_TOPIC, " ".join([*inp.topics, *inp.topic_alts]), re.I):
+        text = _cut_wrapups(text, inp)  # an amount tacked on as a trailing clause is simply deleted; one inside the sentence is reworded below
+        text = re.sub(_AMOUNT_OF_GOODS, lambda m: m.group() if m.group().lower() in given else "a good selection", text, flags=re.I)
+        text = re.sub(r"\b([Tt]here) (are|were) a good selection\b", lambda m: f"{m.group(1)} {'is' if m.group(2) == 'are' else 'was'} a good selection", text)
+        text = re.sub(r"(^|[.!?]\s+)a good selection\b", lambda m: m.group(1) + "A good selection", text)
 
     def swap(m: re.Match) -> str:
         word = m.group().lower()
@@ -875,9 +886,9 @@ def _plain_words(text: str, inp: ReviewInput) -> str:
         return "Good" if m.group()[0].isupper() else "good"
 
     text = re.sub(_QUALITIES, swap, text, flags=re.I)
-    text = re.sub(r"\b(impressive|great|excellent)\b", lambda m: m.group() if m.group().lower() in given else ("Good" if m.group()[0].isupper() else "good"), text, flags=re.I)
+    text = re.sub(r"\b(impressive|great|excellent|interesting)\b", lambda m: m.group() if m.group().lower() in given else ("Good" if m.group()[0].isupper() else "good"), text, flags=re.I)
     text = re.sub(r"\b([Aa])n (?=good\b)", r"\1 ", text)
-    return re.sub(r"\bgood(?:,? and| ,) good\b", "good", text, flags=re.I)
+    return re.sub(r"\bgood(?:,? and| ,) (?:(?:quite|really|very) )?good\b", "good", text, flags=re.I)
 SPLIT_LINE = "###"
 
 

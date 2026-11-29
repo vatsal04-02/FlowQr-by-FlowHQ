@@ -128,3 +128,22 @@ def test_an_english_round_is_shown_no_hindi_and_the_short_reviews_already_writte
 
 def test_one_tapped_topic_is_never_asked_for_a_few_word_note():
     assert all(r["shape"] != "short" for i in range(10) for r in kb.retrieve(INP, key="t4", seed_text=str(i)))
+
+
+@pytest.mark.parametrize("draft,kept", [("There are a variety of items available in the product range.", "There is a good selection in the product range."),
+                                        ("The product range has plenty of options to choose from.", "The product range has a good selection."),
+                                        ("I found the product range to be good and quite good.", "I found the product range to be good.")])
+def test_an_amount_of_goods_becomes_plain_wording_instead_of_no_suggestion(draft, kept):
+    assert run(Model(draft))[0] == [kept]
+
+
+def test_that_wording_is_never_added_to_a_topic_that_is_not_about_goods():
+    from app.services.ai.review_generate import _plain_words
+
+    staff = ReviewInput(rating=5, sentiment="good", topics=("Staff",))
+    assert _plain_words("The staff gave plenty of options.", staff) == "The staff gave plenty of options."
+
+
+def test_a_trailing_aside_about_choice_is_cut_and_interesting_is_made_plain():
+    assert run(Model("I think the range is nice, especially considering how diverse it is."))[0] == ["I think the range is nice."]
+    assert run(Model("The product range had some interesting options."))[0] == ["The product range had some good options."]

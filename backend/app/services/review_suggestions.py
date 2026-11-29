@@ -131,7 +131,7 @@ MEANING: dict[str, Meaning] = {
     "facilities": _m("the facilities available", ("well-maintained", "comfortable", "clean"), "Which facilities did you like?", "कौन-सी सुविधाएँ आपको अच्छी लगीं?"),
     "service_result": _m("how the service turned out for the customer", (), "What did you like about how it turned out?", "नतीजे में आपको क्या अच्छा लगा?"),
     "service_quality": _m("the quality of the work done", ("professional", "careful", "thorough"), "What did you like about the work?", "काम में आपको क्या अच्छा लगा?"),
-    "products": _m("the range of products available", (), "What did you like about the range?", "रेंज में आपको क्या अच्छा लगा?"),
+    "products": _m("the product range", (), "What did you like about the range?", "रेंज में आपको क्या अच्छा लगा?"),
     "store": _m("the store experience", ("pleasant", "comfortable", "clean", "organised"), "What did you like about the store?", "स्टोर में आपको क्या अच्छा लगा?"),
     "trainers": _m("how the trainers dealt with the customer", ("knowledgeable", "supportive", "professional", "attentive"), "What did you appreciate about the trainers?", "ट्रेनर्स की कौन-सी बात आपको अच्छी लगी?"),
     "equipment": _m("the equipment available", ("well-maintained", "clean", "modern"), "What did you think of the equipment?", "उपकरणों में आपको क्या अच्छा लगा?"),

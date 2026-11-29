@@ -21,7 +21,7 @@ export interface Copy {
   rateLabel: string; rateHint: string; rateWords: [string, string, string, string, string]; star: string; stars: string; needStars: string; needTopics: string;
   topicsLabel: string; topicsHint: string;
   editorLabel: string; editorPh: string; tooShort: string; askMore: string;
-  detailTitle: string; detailPh: string; detailHint: string; detailUse: string;
+  detailTitle: string; detailPh: string; detailHint: string; detailUse: string; badgeOwn: string;
   badgeRefined: string; badgeEdited: string; badgeCopied: string; tailoring: string; another: string; undo: string; pickTitle: string; optionN: string; pickHint: string; hinglishTag: string;
   cta: string; ctaCopyOnly: string; ctaHint: string; confirmNote: string;
   copiedH: string; copiedSub: string; copyFailedH: string; copyFailedSub: string; copyAgain: string; openAgain: string; copyBtn: string; copied: string; welcomeBack: string;
@@ -41,7 +41,7 @@ export const COPY: Record<Lang, Copy> = {
     editorLabel: "Your review", editorPh: "Pick your stars and we will write it for you.", tooShort: "Write at least a short sentence to continue.",
     askMore: "Could you add a little more? For example, what you came in for, or one thing you remember about the visit.",
     detailTitle: "Make your review more personal", detailPh: "Add one thing you noticed during your experience...",
-    detailHint: "A small detail about your visit helps make your feedback more personal.", detailUse: "Add to my suggestion",
+    detailHint: "A small detail about your visit helps make your feedback more personal.", detailUse: "Add to my suggestion", badgeOwn: "Your words",
     badgeRefined: "Written by AI", badgeEdited: "Edited by you", badgeCopied: "Copied",
     tailoring: "Tailoring your review…", another: "New version", undo: "Undo",
     pickTitle: "Choose a starting point", optionN: "Option", hinglishTag: "Hinglish", pickHint: "These are only suggestions. Tap the one closest to your visit, then change anything so it says what really happened.",
@@ -73,7 +73,7 @@ export const COPY: Record<Lang, Copy> = {
     topicsLabel: "क्या खास लगा?", topicsHint: "जो लागू हो चुनें",
     editorLabel: "आपका रिव्यू", editorPh: "स्टार चुनें, हम आपके लिए रिव्यू लिख देंगे।", tooShort: "आगे बढ़ने के लिए कम से कम एक छोटा वाक्य लिखें।",
     detailTitle: "अपने रिव्यू को और निजी बनाएँ", detailPh: "अपने अनुभव में आपने जो एक बात देखी, वह लिखें...",
-    detailHint: "आपकी विज़िट की एक छोटी बात आपकी राय को और निजी बनाती है।", detailUse: "मेरे सुझाव में जोड़ें",
+    detailHint: "आपकी विज़िट की एक छोटी बात आपकी राय को और निजी बनाती है।", detailUse: "मेरे सुझाव में जोड़ें", badgeOwn: "आपके शब्द",
     askMore: "क्या आप थोड़ा और बता सकेंगे? जैसे आप किस काम से आए थे, या इस विज़िट की कोई एक बात जो आपको याद रही।",
     badgeRefined: "AI ने लिखा", badgeEdited: "आपने बदला", badgeCopied: "कॉपी हो गया",
     tailoring: "आपके जवाबों के अनुसार रिव्यू ढाला जा रहा है…", another: "नया रूप", undo: "वापस लाएँ",
