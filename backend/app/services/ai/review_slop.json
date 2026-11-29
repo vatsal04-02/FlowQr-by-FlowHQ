@@ -1,11 +1,11 @@
 {
- "version": 6,
+ "version": 7,
  "entries": [
   {
    "phrase": "I had an amazing experience",
    "category": "opening",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -68,7 +68,7 @@
    "phrase": "The overall experience was excellent",
    "category": "generic_praise",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -77,7 +77,7 @@
    "phrase": "The service was top-notch",
    "category": "generic_praise",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -86,7 +86,7 @@
    "phrase": "A wonderful experience",
    "category": "generic_praise",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -95,7 +95,7 @@
    "phrase": "Exceptional service",
    "category": "generic_praise",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -104,7 +104,7 @@
    "phrase": "A seamless experience",
    "category": "generic_praise",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -113,7 +113,7 @@
    "phrase": "Truly outstanding",
    "category": "generic_praise",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -194,7 +194,7 @@
    "phrase": "From start to finish",
    "category": "transition",
    "severity": "medium",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -212,7 +212,7 @@
    "phrase": "Highly recommended",
    "category": "recommendation",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -221,7 +221,7 @@
    "phrase": "I couldn't be happier",
    "category": "closing",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -230,7 +230,7 @@
    "phrase": "went above and beyond",
    "category": "closing",
    "severity": "high",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "named by the owner as AI-sounding",
    "language": "en"
@@ -356,7 +356,7 @@
    "phrase": "My experience with",
    "category": "opening",
    "severity": "medium",
-   "status": "prohibited",
+   "status": "discouraged",
    "added": "2026-11-29",
    "reason": "seen in evaluation run 1, retail, 2026-11-29",
    "language": "en"
@@ -377,6 +377,33 @@
    "status": "discouraged",
    "added": "2026-11-29",
    "reason": "seen in evaluation run 1, retail, 2026-11-29",
+   "language": "en"
+  },
+  {
+   "phrase": "Amazing experience",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "named by the owner as an overuse signal",
+   "language": "en"
+  },
+  {
+   "phrase": "Top-notch quality",
+   "category": "generic_praise",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "named by the owner as an overuse signal",
+   "language": "en"
+  },
+  {
+   "phrase": "Overall experience was excellent",
+   "category": "closing",
+   "severity": "high",
+   "status": "discouraged",
+   "added": "2026-11-29",
+   "reason": "named by the owner as an overuse signal",
    "language": "en"
   }
  ]

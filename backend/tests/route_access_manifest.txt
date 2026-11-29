@@ -65,6 +65,12 @@ platform-admin	GET	/api/v1/admin/registration
 platform-admin	POST	/api/v1/admin/registration/allowlist
 platform-admin	DELETE	/api/v1/admin/registration/allowlist/{entry_id}
 platform-admin	GET	/api/v1/admin/release-gates
+platform-admin	GET	/api/v1/admin/review-intelligence/dictionary
+platform-admin	POST	/api/v1/admin/review-intelligence/dictionary
+platform-admin	POST	/api/v1/admin/review-intelligence/dictionary/rollback
+platform-admin	GET	/api/v1/admin/review-intelligence/patterns
+platform-admin	POST	/api/v1/admin/review-intelligence/patterns
+platform-admin	POST	/api/v1/admin/review-intelligence/patterns/{pattern_id}/approval
 platform-admin	GET	/api/v1/admin/sites/config
 platform-admin	GET	/api/v1/admin/sites/slug-check
 platform-admin	GET	/api/v1/admin/sites/templates

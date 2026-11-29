@@ -6,6 +6,7 @@ import shutil
 import pytest
 
 from app.core.config import settings
+from app.services.ai import review_knowledge as kb
 from app.services.ai import review_style as st
 from app.services.ai.review_generate import ReviewInput, fast_round
 
@@ -25,7 +26,8 @@ class Model:
 def on(monkeypatch):
     monkeypatch.setattr(settings, "review_variety", True)
     monkeypatch.setattr("app.services.ai.review_generate.ensure_review_data_allowed", lambda p: None)
-    st._RECENT.clear()
+    kb._RECENT.clear()
+    st.set_active(None)
 
 
 def run(model, **kw):
@@ -40,29 +42,19 @@ def test_every_entry_is_complete():
         assert e["category"] in st.CATEGORIES and e["status"] in st.STATUSES and e["severity"] in st.SEVERITIES and e["language"] in st.LANGUAGES and e["reason"] and e["added"]
 
 
-def test_the_two_shapes_open_differently_and_change_between_requests():
-    rng = random.Random(1)
-    rounds = [st.choose_shapes("t", 2, 1, rng) for _ in range(4)]
-    assert all(a.start != b.start for a, b in rounds)
-    assert len({s.id for pair in rounds[:3] for s in pair}) >= 5 and all(s.min_topics <= 1 for pair in rounds for s in pair)
-
-
-def test_one_business_does_not_affect_another():
-    st.choose_shapes("a", 2, 1)
-    assert "b" not in st._RECENT
-
-
 def test_the_prompt_is_compact_and_carries_openings_and_worn_wording_but_no_past_review():
     model = Model("The product range is good.\n###\nGood range of products here.")
     past = "I was really happy with the product range at this shop yesterday evening."
     run(model, recent=(past,))
     system, user, kw = model.seen[0]
-    assert len(system) < 1800 and "begin differently: I was really" in user and past not in user and "Highly recommended" in user and kw["max_tokens"] <= 300
+    assert len(system) < 1800 and "begin differently: I was really" in user and past not in user and "I was really happy with" in user and kw["max_tokens"] <= 300
 
 
-def test_a_sentence_with_prohibited_wording_never_reaches_the_customer():
-    out, stats = run(Model("The product range is good. Good from start to finish.\n###\nGood range of products here."))
-    assert out == ["The product range is good.", "Good range of products here."] and "From start to finish" in stats["worn"]
+def test_a_listed_phrase_is_a_signal_until_this_business_has_overused_it():
+    draft = "The product range is good. Good from start to finish.\n###\nGood range of products here."
+    st.set_active({"version": 99, "entries": [{"phrase": "From start to finish", "category": "transition", "severity": "high", "status": "discouraged", "added": "x", "reason": "x", "language": "en"}]})
+    assert run(Model(draft))[0][0] == "The product range is good. Good from start to finish."
+    assert run(Model(draft), recent=("It was good from start to finish for me.",))[0][0] == "The product range is good."
 
 
 def test_a_customers_own_words_are_not_treated_as_slop():
@@ -135,5 +127,4 @@ def test_an_english_round_is_shown_no_hindi_and_the_short_reviews_already_writte
 
 
 def test_one_tapped_topic_is_never_asked_for_a_few_word_note():
-    assert all(s.id != "short" for _ in range(30) for s in st.choose_shapes("t4", 2, 1))
-
+    assert all(r["shape"] != "short" for i in range(10) for r in kb.retrieve(INP, key="t4", seed_text=str(i)))

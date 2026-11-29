@@ -31,6 +31,7 @@ from app.services.ai import AIUnavailable, get_provider, privacy
 from app.services.ai.base import configured_identity
 from app.services.review_suggestions import SENTIMENTS, follow_up_for, meaning_of, merged_context
 from app.services.ai import health as ai_health
+from app.services.ai import review_knowledge
 from app.services.ai.review_generate import (
     CLARIFY, RATING_SENTIMENT, NeedsMoreDetail, ReviewDraftRejected, ReviewInput, clean_field, fast_round, generate_review, is_too_vague,
 )
@@ -365,10 +366,14 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
         prepared_ms, first_ms = int((time.monotonic() - started) * 1000), None
         tried_fast = fast and provider.can_stream
         if tried_fast:
+            review_knowledge.refresh()  # cached: reads the database at most once every few minutes
             try:
                 for body, lang in fast_round(provider, inp, languages=langs, styles=styles, shape=start, previous=previous, stats=stats,
-                                             variety_key=str(tenant.id), category_label=bctx.category_label, **{k: v for k, v in common.items() if k != "language"}):
-                    shown.append({"text": body, "lang": lang})
+                                             variety_key=str(tenant.id), category_label=bctx.category_label, category_key=bctx.category_key, **{k: v for k, v in common.items() if k != "language"}):
+                    entry = {"text": body, "lang": lang}
+                    if stats.get("shown_patterns") and stats["shown_patterns"][-1]:
+                        entry["pattern"] = stats["shown_patterns"][-1]  # stored with the suggestion for feedback statistics; never sent to the page
+                    shown.append(entry)
                     if len(shown) == 1:
                         first_ms = int((time.monotonic() - started) * 1000)
                         accept(shown)
@@ -537,6 +542,13 @@ def refine(public_id: str, body: RefineIn, request: Request, db: Session = Depen
     return _run_generation(request, db, campaign, tenant, loc, session, draft, ip=ip, ua=ua, refine=True)
 
 
+def _record_feedback(db: Session, campaign, session: ReviewSession, draft: ReviewDraft, final: str, *, ip: str, ua: str | None) -> None:
+    """Accepted, edited or written afresh: an event with the pattern id only. The training records are never changed by this."""
+    got = review_knowledge.classify_feedback(final, draft.suggestions or ([draft.generated_content] if draft.generated_content else []))
+    if got:
+        svc.record_event(db, campaign, got[0], ip=ip, ua=ua, session=session, suggestion_id=got[1])
+
+
 @router.post("/{public_id}/approve", dependencies=[Depends(limit_by_ip("rapprove", 60, 60))])
 def approve(public_id: str, body: ApproveIn, request: Request, db: Session = Depends(public_db)):
     """The customer's confirmed wording (their own, possibly edited). Returns the Google link for them to continue."""
@@ -547,6 +559,7 @@ def approve(public_id: str, body: ApproveIn, request: Request, db: Session = Dep
     first = draft.approved_at is None
     draft.final_content, draft.approved_at = body.final_text, draft.approved_at or utcnow()
     if first:
+        _record_feedback(db, campaign, session, draft, body.final_text, ip=ip, ua=ua)
         svc.record_event(db, campaign, "draft_approved", ip=ip, ua=ua, session=session)
     db.commit()
     url, _ = svc.resolve_review_url(db, loc)
@@ -582,6 +595,7 @@ def _confirm_final(db: Session, campaign, tenant, loc, *, public_id: str, sessio
     first = draft.approved_at is None
     draft.final_content, draft.approved_at = final_text, draft.approved_at or utcnow()
     if first:
+        _record_feedback(db, campaign, session, draft, final_text, ip=ip, ua=ua)
         svc.record_event(db, campaign, "draft_approved", ip=ip, ua=ua, session=session)
     return session, draft
 

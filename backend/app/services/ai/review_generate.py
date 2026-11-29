@@ -14,7 +14,7 @@ import re
 from dataclasses import dataclass, replace
 
 from app.core.config import settings
-from app.services.ai import review_style
+from app.services.ai import review_knowledge, review_style
 from app.services.ai.base import AIUnavailable, LLMProvider
 from app.services.ai.privacy import ensure_review_data_allowed, redact
 
@@ -381,7 +381,8 @@ _FLOURISH = (r"\b(overall|all in all|in summary|in conclusion|on the whole|to su
              r"|कुल मिलाकर|सब कुछ|सभी कुछ|उम्मीद|यादगार|संतुष्टि|मेरा अनुभव|यह अनुभव|इस अनुभव|यहाँ का अनुभव|यहां का अनुभव|अच्छा अनुभव|अनुभव (?:अच्छा|अच्छी|पसंद|रहा)")
 # How MUCH there was is a fact only the customer has: a tapped "Product range" does not say there was plenty of it.
 _AMOUNT = (r"\b(plenty|(?:wide|huge|large|vast|broad) (?:range|variety|selection|choice|collection)|lots? of|a lot of|so many|many (?:options|choices|items|products|models)|numerous|"
-           r"options to choose|to choose from|diverse|many different|various|all the choices|variety of options|options available|bahut saare|bahut sare)\b|बहुत सारे|कई विकल्प|कई ऑप्शन|ढेर सारे")
+           r"options to choose|to choose from|diverse|many different|various|all the choices|variety of options|variety of items|options available|items available|bahut saare|bahut sare)\b|बहुत सारे|कई विकल्प|कई ऑप्शन|ढेर सारे")
+_CLAIMED_QUALITY = r"\b(?:good|great|high|nice|top)[- ]quality\b|\bquality (?:products?|items?|materials?|goods)\b"  # "of good quality" is a claim about the goods themselves
 # The same claim in English and in Hindi, so a customer who wrote "friendly staff" and asked for Hindi is not rejected for "दोस्ताना", and a
 # customer who wrote "दोस्ताना" and asked for English is not rejected for "friendly". (english stems, hindi stems)
 _PAIRS = (
@@ -575,6 +576,12 @@ def validate_draft(text: str, inp: ReviewInput, *, language: str, style: str, bu
     for service in offered:
         if service not in _PLACE_WORDS and re.search(rf"\b{re.escape(service)}", text.lower()) and service[:5] not in given_l and service not in business_name.lower():
             raise ReviewDraftRejected("states a service the customer did not mention")
+    for m in re.finditer(_CLAIMED_QUALITY, text, re.I):
+        if "quality" not in given_l:
+            raise ReviewDraftRejected("claims a quality the customer did not state", detail=m.group())
+    # A complaint the customer typed may not quietly disappear, whatever the stars say.
+    if language == "en" and re.search(_NEG_CUES, typed) and not (re.search(_NEG_CUES, text.lower()) or re.search(_NEGATIVE_OPINION, text, re.I) or re.search(r"\b(but|though|although|however)\b", text, re.I)):
+        raise ReviewDraftRejected("leaves out the complaint the customer made", detail=re.search(_NEG_CUES, typed).group())
     for m in re.finditer(_AMOUNT, text, re.I):
         if not _supported(m.group(), given_l):
             raise ReviewDraftRejected("claims an amount of choice the customer did not state", detail=m.group())
@@ -695,7 +702,7 @@ def _passes(text: str, inp: ReviewInput, soft_ok: bool, **validate_kwargs) -> bo
 
 
 # The other half of the same habit: a wrap-up tacked on after a comma ("..., which made the visit better", "..., making it a nice experience overall").
-_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so|offering)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
+_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so|offering|with)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
 _WRAPUP_WORDS = r"\b(?:overall|better|worthwhile|a plus)\b"
 
 
@@ -890,7 +897,7 @@ def _split_reviews(pieces):
 
 def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str], styles: list[str], business_name: str, stats: dict, category: str | None = None,
                location_name: str | None = None, previous: tuple[str, ...] = (), context_text: str = "", offered_terms: tuple[str, ...] = (), recent: tuple[str, ...] = (),
-               avoid: tuple[str, ...] = (), shape: int | None = None, variety_key: str = "", category_label: str = ""):
+               avoid: tuple[str, ...] = (), shape: int | None = None, variety_key: str = "", category_label: str = "", category_key: str = ""):
     """Yield (text, language) for each suggestion of ONE streamed call that passes the rules. No rewrite: a suggestion that fails is dropped (after deleting an unsupported wrap-up where that is enough).
 
     Checks are those of generate_review with two deliberate differences: resemblance to OTHER customers' reviews is not enforced (copies still are), and the AI fact-check runs only where the written rules
@@ -909,7 +916,10 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
                    + "\n".join(f"Review {i + 1}: {STYLE_GUIDE[style]} {LANGUAGE_RULE[lang]}" for i, (style, lang) in enumerate(zip(styles, languages))))
     temperature = 0.65
     if varied:  # compact instructions, writing shapes chosen for this request, no example sentences to copy
-        shapes = review_style.choose_shapes(variety_key or business_name, n, len(inp.topics))
+        key = variety_key or business_name
+        found = review_knowledge.retrieve(inp, key=key, category=category_key, style=styles[0], history=recent, seed_text="|".join((*recent[-3:], *previous)))
+        used_patterns = review_knowledge.pick(key, found, n)
+        shapes = [review_knowledge.SHAPES[r["shape"]] for r in used_patterns] or [review_knowledge.SHAPES["thing_first"]]
         n = len(shapes)
         system, temperature = review_style.SYSTEM, 0.75
         english_only = all(lang == "en" for lang in languages[:n])
@@ -922,6 +932,8 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
         if previous:
             prompt += "\nThis customer already saw these; write something clearly different: " + " | ".join(previous[-3:])
         stats["shapes"] = [s.id for s in shapes]
+        stats["patterns"] = [r["id"] for r in used_patterns]
+        stats["retrieved"] = [r["id"] for r in found]
     stats.update(attempts=1, rejects_rules=0, rejects_factcheck=0)
     shown: list[str] = []
     for i, raw in enumerate(_split_reviews(provider.stream(system, prompt, max_tokens=300, temperature=temperature))):
@@ -952,14 +964,18 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
         if varied:
             worn = review_style.find(text, lang, inp.free_text())
             review_style.hits.update(e["phrase"] for e in worn)
-            if any(e["status"] == "prohibited" for e in worn):  # delete the sentence that carries it, or drop the suggestion; never a rewrite call
-                text = " ".join(s for s in re.split(r"(?<=[.!?।])\s+", text) if not any(e["status"] == "prohibited" for e in review_style.find(s, lang, inp.free_text())))
+            seen = review_style.normalise(" . ".join(recent))
+            overused = {e["phrase"] for e in worn if e["status"] == "prohibited" or (e["severity"] == "high" and review_style.normalise(e["phrase"]) in seen)}
+            if overused:  # delete the sentence that carries it; never a rewrite call
+                shorter = " ".join(s for s in re.split(r"(?<=[.!?।])\s+", text) if not any(e["phrase"] in overused for e in review_style.find(s, lang, inp.free_text())))
                 try:
-                    validate_draft(text, inp, **vkw)
+                    validate_draft(shorter, inp, **vkw)
+                    text = shorter
                 except ReviewDraftRejected:
-                    stats["rejects_rules"] += 1
-                    stats["reason"] = "uses prohibited wording"
-                    continue
+                    if any(e["status"] == "prohibited" for e in worn):  # only an explicit ban drops a suggestion; an overuse signal never costs the customer one
+                        stats["rejects_rules"] += 1
+                        stats["reason"] = "uses prohibited wording"
+                        continue
             if worn:
                 stats.setdefault("worn", []).extend(e["phrase"] for e in worn)
         if lang == "hinglish" or (settings.review_verify_with_ai and (lang != "en" or inp.typed_words())):
@@ -968,4 +984,6 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
                 stats["reason"] = "includes statements the customer did not make"
                 continue
         shown.append(text)
+        if varied:
+            stats.setdefault("shown_patterns", []).append(stats["patterns"][i] if i < len(stats["patterns"]) else None)
         yield text, lang
