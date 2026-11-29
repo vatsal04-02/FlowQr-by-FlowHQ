@@ -357,7 +357,7 @@ _NEG_CUES = (r"\b(waited|long wait|too long|took forever|waiting (?:a )?long|lat
              r"crowded|noisy|kharab|bura|gussa)\b|खराब|देर|गंदा|बुरा|इंतज़ार|इंतजार|बदतमीज|महंगा|निराश|शिकायत|परेशान")
 _NEUTRAL_CUES = r"\b(okay|ok|average|so-?so|fine|decent|mediocre|nothing special|mixed|could be better|not bad|theek ?thaak)\b|ठीक-?ठाक|औसत|सामान्य"
 # Emotions a model likes to attach to a plain fact ("waited an hour" -> "I felt frustrated and uncertain"). A feeling is the customer's to state.
-_FEELINGS = (r"\b(frustrat\w*|uncertain|disappoint\w*|annoy\w*|upset|stress\w*|anxious|anxiety|worr\w*|relie\w*|comfortabl\w*|uncomfortabl\w*|welcom\w*|"
+_FEELINGS = (r"\b(surpris\w*|frustrat\w*|uncertain|disappoint\w*|annoy\w*|upset|stress\w*|anxious|anxiety|worr\w*|relie\w*|comfortabl\w*|uncomfortabl\w*|welcom\w*|"
              r"confus\w*|disorgani[sz]ed|overwhelm\w*|embarrass\w*|angry|irritat\w*|unsettl\w*|reassur\w*|valued|respected|neglected|helpless|hopeless)\b"
              r"|परेशानी|परेशान|निराश\w*|चिंता|चिंतित|असहज|आराम\w*|निश्चिंत|गुस्सा|नाराज\w*|सम्मानित|महसूस")
 _ROMAN_HINDI = (r"\b(bahut|bohot|accha|acha|achha|acche|achhe|hai|hain|tha|thi|nahi|nahin|aur|mera|meri|aap|kaafi|badhiya|zabardast|theek|thik|"
@@ -368,7 +368,7 @@ _OUTCOMES = (r"\b(help(?:ed|ful|s|ing)?|improv\w*|better|relie\w*|recover\w*|eff
 _PLACE_WORDS = {"clinic", "restaurant", "hospital", "business", "practice", "shop", "store", "salon", "centre", "center", "studio", "company", "healthcare", "services", "service", "other", "local", "fitness", "coaching", "education", "institute", "academy", "hotel", "resort", "parlour", "retail", "showroom", "automobile"}
 # Specific qualities. "The staff were friendly" is a claim about HOW staff behaved: it needs the customer's own words (or a topic that names it).
 # A general "good" is all a chosen topic plus a "Good" feeling supports. Matched by stem.
-_QUALITIES = (r"\b(friendly|kind|polite|courteous|patient|knowledgeable|professional|attentive|caring|warm|helpful|supportive|welcoming|thorough|clean|spotless|tidy|"
+_QUALITIES = (r"\b(appealing|enjoyable|friendly|kind|polite|courteous|patient|knowledgeable|professional|attentive|caring|warm|helpful|supportive|welcoming|thorough|clean|spotless|tidy|"
               r"delicious|tasty|fresh|flavou?rful|cozy|cosy|spacious|luxurious|quick|prompt|fast|efficient|affordable|reasonable|clear|clearly|detailed|skilled|"
               r"experienced|expert|honest|transparent|gentle|calm|relaxing|peaceful|lively|comfortable|lovely|straightforward|convenient|smooth|seamless|hassle-free|manageable|hygienic|neat|well-maintained|organi[sz]ed|modern|engaging)\b"
               r"|व्यवहार|विनम्र|दोस्ताना|मित्रवत|मिलनसार|सहयोगी|स्वादिष्ट|आरामदायक|पेशेवर|अनुभवी|ध्यान से|गर्मजोशी|मित्रता|सुव्यवस्थित")
@@ -381,7 +381,7 @@ _FLOURISH = (r"\b(overall|all in all|in summary|in conclusion|on the whole|to su
              r"|कुल मिलाकर|सब कुछ|सभी कुछ|उम्मीद|यादगार|संतुष्टि|मेरा अनुभव|यह अनुभव|इस अनुभव|यहाँ का अनुभव|यहां का अनुभव|अच्छा अनुभव|अनुभव (?:अच्छा|अच्छी|पसंद|रहा)")
 # How MUCH there was is a fact only the customer has: a tapped "Product range" does not say there was plenty of it.
 _AMOUNT = (r"\b(plenty|(?:wide|huge|large|vast|broad) (?:range|variety|selection|choice|collection)|lots? of|a lot of|so many|many (?:options|choices|items|products|models)|numerous|"
-           r"options to choose|to choose from|bahut saare|bahut sare)\b|बहुत सारे|कई विकल्प|कई ऑप्शन|ढेर सारे")
+           r"options to choose|to choose from|diverse|many different|various|all the choices|bahut saare|bahut sare)\b|बहुत सारे|कई विकल्प|कई ऑप्शन|ढेर सारे")
 # The same claim in English and in Hindi, so a customer who wrote "friendly staff" and asked for Hindi is not rejected for "दोस्ताना", and a
 # customer who wrote "दोस्ताना" and asked for English is not rejected for "friendly". (english stems, hindi stems)
 _PAIRS = (
@@ -893,7 +893,8 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
         n = len(shapes)
         system, temperature = review_style.SYSTEM, 0.75
         prompt = review_style.build_prompt(answers=_answers_block(inp), sentiment=inp.sentiment, business=business_name, category_label=category_label or category or "local business",
-                                           shapes=shapes, language_rules=[LANGUAGE_RULE[lang] for lang in languages[:n]], languages=languages[:n], separator=SPLIT_LINE, history=recent)
+                                           shapes=shapes, language_rules=[LANGUAGE_RULE[lang] for lang in languages[:n]], languages=languages[:n], separator=SPLIT_LINE, history=recent,
+                                           topic_words=tuple(dict.fromkeys(w for w in re.findall(r"[a-z]{4,}", " ".join([*inp.topics, *inp.topic_alts]).lower()) if w not in _STOP)))
         if previous:
             prompt += "\nThis customer already saw these; write something clearly different: " + " | ".join(previous[-3:])
         stats["shapes"] = [s.id for s in shapes]

@@ -66,7 +66,7 @@ CATALOG: dict[str, dict] = {
         _t("service_quality", "Service quality", "सेवा की गुणवत्ता", "the work done"), STAFF, COMM, _t("turnaround", "Time taken", "लगा हुआ समय", "how long it took"),
         _t("billing", "Pricing and billing", "कीमत और बिलिंग", "the pricing", "the billing"), _t("work_cleanliness", "Cleanliness of the work", "काम की सफ़ाई", "cleanliness"))},
     "retail": {"label": "Retail store", "keywords": ("retail", "store", "shop", "showroom", "supermarket", "boutique", "mart"), "topics": (
-        _t("products", "Product range", "प्रोडक्ट की रेंज", "the range"), STAFF, PRICE, _t("checkout", "Billing and checkout", "बिलिंग और चेकआउट", "checkout"),
+        _t("products", "Product range", "प्रोडक्ट की रेंज", "the range", "the selection", "the collection"), STAFF, PRICE, _t("checkout", "Billing and checkout", "बिलिंग और चेकआउट", "checkout"),
         _t("store", "Store experience", "स्टोर का अनुभव", "the store"), CLEAN)},
     "gym": {"label": "Gym / fitness", "keywords": ("gym", "fitness", "yoga", "crossfit", "pilates", "health club"), "topics": (
         _t("trainers", "Trainers", "ट्रेनर", "the trainers"), _t("equipment", "Equipment", "उपकरण", "the equipment"), CLEAN, _t("facilities", "Facilities", "सुविधाएँ", "the facilities"),

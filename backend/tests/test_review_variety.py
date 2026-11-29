@@ -85,3 +85,16 @@ def test_dictionary_edits_are_validated_and_versioned(tmp_path):
         with pytest.raises(ValueError):
             st.edit_dictionary("add", path, **bad)
     st.edit_dictionary("retire", path, phrase=good["phrase"])
+
+
+@pytest.mark.parametrize("text", ["I was pleasantly surprised by the product range.", "I found the product range to be quite diverse.", "There are many different products there.",
+                                  "The product range is appealing."])
+def test_wording_seen_to_add_something_is_refused(text):
+    assert run(Model(text))[0] == []
+
+
+def test_a_natural_word_for_the_topic_counts_and_the_writer_is_told_which(monkeypatch):
+    inp = ReviewInput(rating=5, sentiment="good", topics=("Product range",), topic_alts=("the range", "the selection", "the collection"))
+    model = Model("The selection is good.\n###\nGood collection here, I think.")
+    out = [t for t, _ in fast_round(model, inp, languages=["en", "en"], styles=["natural", "short"], business_name="Shop", variety_key="t2", stats={})]
+    assert len(out) == 2 and "product, range, selection, collection" in model.seen[0][1]

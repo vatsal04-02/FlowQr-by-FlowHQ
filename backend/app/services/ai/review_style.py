@@ -63,7 +63,6 @@ SHAPES = (
     Shape("opinion_first", "opinion", "One sentence that starts with the opinion word, then names what it is about."),
     Shape("first_person", "me", "One sentence that starts with 'I' or 'My' and uses an everyday verb other than liked, happy, pleased or impressed."),
     Shape("two_short", "thing", "Two short sentences. The second is only a few words."),
-    Shape("casual", "opinion", "Relaxed everyday words, as in a message to a friend. Contractions are fine."),
     Shape("measured", "me", "Calm and neat, one complete sentence, without 'really' or 'very'."),
     Shape("simple", "thing", "The simplest words possible, as a person with basic English would write."),
     Shape("last_first", "other", "Start with the LAST topic and work back.", min_topics=2),
@@ -111,7 +110,7 @@ SYSTEM = """You put a real customer's own opinion into words for a Google review
 
 FACTS
 - Use only what is in <customer_answers>. Tapped topics are what they want to comment on; the rating gives the direction only.
-- Never add events, staff actions or names, products or services, prices, waiting times, how much or how many, anything they did there (browsing, looking, choosing, buying), results, reasons, feelings, recommendations, plans, comparisons or a summing-up of the visit.
+- Never add events, staff actions or names, products or services, prices, waiting times, how much or how many (many, various, diverse), surprise, anything they did there (browsing, looking, choosing, buying), results, reasons, feelings, recommendations, plans, comparisons or a summing-up of the visit.
 - About a tapped topic you may only say it was good, okay or not good, in plain words or with the describing words listed for it.
 - Words they typed keep their meaning, names and numbers; translate other-language words into the requested language.
 - Name each tapped topic with a plain word taken from its name, and say one thing about it, once.
@@ -129,7 +128,7 @@ DIRECTION = {"good": "Positive. Say so in your own words, mildly.", "okay": "Neu
 
 
 def build_prompt(*, answers: str, sentiment: str | None, business: str, category_label: str, shapes: list[Shape], language_rules: list[str], languages: list[str],
-                 separator: str, history: tuple[str, ...] = ()) -> str:
+                 separator: str, history: tuple[str, ...] = (), topic_words: tuple[str, ...] = ()) -> str:
     lines = [f"Business (background only, never evidence of what happened): {business}, {category_label}.", answers, f"Direction: {DIRECTION.get(sentiment, DIRECTION[None])}", ""]
     n = len(shapes)
     layout = f"\n{separator}\n".join(f"<review {i + 1}>" for i in range(n))
@@ -137,6 +136,8 @@ def build_prompt(*, answers: str, sentiment: str | None, business: str, category
     lines += [f"Review {i + 1}: {shape.instruction} {rule}" for i, (shape, rule) in enumerate(zip(shapes, language_rules))]
     if n > 1:
         lines.append("They must differ in how they open, how long they are and which words they use, not just in synonyms.")
+    if topic_words and "en" in languages:
+        lines.append("Every English review must use at least one of these words, or it is thrown away: " + ", ".join(topic_words))
     openings = used_openings(history)
     if openings:
         lines.append("Recent reviews of this business began like this; begin differently: " + " / ".join(openings))
