@@ -160,7 +160,7 @@ def test_the_prompt_has_business_customer_and_control_sections():
                  context_text="Business type: Physiotherapy.\nServices/products the business offers: Back pain rehabilitation.")
     assert en.index("BUSINESS CONTEXT") < en.index("GENERATION CONTROLS") < en.index("CUSTOMER CONTEXT")
     assert "Back pain rehabilitation" in en.split("GENERATION CONTROLS")[0] and "Back pain rehabilitation" not in en.split("CUSTOMER CONTEXT")[1]  # offered, not experienced
-    assert "Detail level: standard" in en and "30 to 60 words" in en and "never add an unsupported detail" in en
+    assert "Detail level: standard" in en and "12 to 30 words" in en and "never add an unsupported detail" in en
     assert "Describing words that fit: polite" in en and "5 out of 5" in en and "Hindi names" in en
     hi = _prompt(i, language="hi", style="natural", business_name="Acme", category=None, location_name=None, previous=(), retry_reason=None)
     assert "idiomatic Hindi" in hi and "word-for-word" in hi

@@ -54,7 +54,7 @@ def test_the_last_attempt_keeps_a_shortened_review_that_only_resembles_another()
     recent = ("As for the product range, I found it good. The pricing felt fair for what I saw.",)
     stats = {}
     out = write(Model("As for the product range, I found it good. The pricing felt fair for what was there. Overall, I liked my visit."), recent=recent, allow_similar=True, stats=stats)
-    assert out == "As for the product range, I found it good. The pricing felt fair for what was there." and stats["attempts"] == 2 and stats["similar_accepted"] == 1  # the suite runs 2 attempts (conftest)
+    assert out == "As for the product range, I found it good. The pricing felt fair for what was there." and stats["attempts"] == 2 and stats["similar_accepted"] == 1  # one rewrite, then the faithful draft is kept
 
 
 def test_a_copy_of_an_existing_review_is_still_refused_after_shortening():
@@ -71,3 +71,37 @@ def test_the_rewrite_is_told_which_words_were_refused():
     model = Model("The product range stood out to me and the pricing felt fair.", "I liked the product range and the pricing felt fair.")
     write(model)
     assert "stood out" in model.prompts[1].split("rejected:")[1]
+
+
+def test_how_much_choice_there_was_is_not_something_a_tapped_topic_says():
+    stats = {}
+    out = write(Model("I liked the product range and the pricing felt fair to me there. There were plenty of options to choose from."), stats=stats)
+    assert out == "I liked the product range and the pricing felt fair to me there." and stats["trimmed"] == 1
+
+
+def test_the_instructions_quote_no_phrase_a_review_would_copy():
+    from app.services.ai.review_generate import STRUCTURE_HINTS, VARIATION_HINTS, VARIATION_NEGATIVE, VARIATION_POSITIVE
+
+    import re
+
+    assert not any(re.search(r"'[A-Za-z]+( [A-Za-z.]+)+'", hint) for hint in (*VARIATION_HINTS, *VARIATION_POSITIVE, *VARIATION_NEGATIVE, *STRUCTURE_HINTS))  # single joining words are fine
+
+
+def test_a_rewrite_for_sameness_is_told_which_words_matched():
+    recent = ("The pricing felt fair and I liked the product range here a lot.",)
+    model = Model("The pricing felt fair and I liked the product range there.", "I found the product range good, and the price was fair.")
+    write(model, recent=recent)
+    assert "Do not use the wording 'the pricing felt fair and'" in model.prompts[1]
+
+
+def test_a_faithful_draft_is_not_lost_when_the_rewrite_for_sameness_breaks_a_rule():
+    recent = ("The pricing felt fair and I liked the product range here a lot.",)
+    stats = {}
+    out = write(Model("The pricing felt fair and I liked the product range there.", "I liked the product range and the pricing, and I waited 20 minutes."), recent=recent, allow_similar=True, stats=stats)
+    assert out == "The pricing felt fair and I liked the product range there." and stats["similar_accepted"] == 1
+
+
+def test_an_inflating_adjective_is_dropped_without_a_rewrite():
+    stats = {}
+    out = write(Model("I liked that they had a wide range of products there. The pricing felt fair to me too."), stats=stats)
+    assert out == "I liked that they had a range of products there. The pricing felt fair to me too." and stats["attempts"] == 1

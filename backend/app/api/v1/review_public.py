@@ -318,7 +318,7 @@ def _run_generation(db: Session, campaign, tenant, loc, session: ReviewSession, 
         shown = [{"text": text, "lang": langs[0]}]
         for i in range(1, n):  # the extra suggestion is a bonus: if it cannot be written faithfully AND differently the customer simply sees one, never an error
             try:
-                extra = write(i, (*previous, *(e["text"] for e in shown)), stats={})
+                extra = write(i, (*previous, *(e["text"] for e in shown)), stats={}, allow_similar=True, max_attempts=2)  # a bonus: not worth a third paid attempt. It must still differ from the first and copy nobody
             except (NeedsMoreDetail, ReviewDraftRejected):
                 continue
             except AIUnavailable:

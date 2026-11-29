@@ -424,8 +424,8 @@ def test_prompts_vary_in_shape_not_in_facts(biz_a, client, llm):
 def test_length_follows_how_much_the_customer_gave():
     from app.services.ai.review_generate import _length_hint
 
-    assert "15 to 30 words in one or two sentences" in _length_hint(ReviewInput(topics=("Staff",), sentiment="good"))
-    assert "30 to 60 words in two to four sentences" in _length_hint(ReviewInput(topics=("Staff", "Explanations"), sentiment="good"))
+    assert "6 to 16 words in one or two short sentences" in _length_hint(ReviewInput(topics=("Staff",), sentiment="good"))
+    assert "12 to 30 words in one to three short sentences" in _length_hint(ReviewInput(topics=("Staff", "Explanations"), sentiment="good"))  # tapped topics only: little to say
     assert "50 to 90 words in four to six sentences" in _length_hint(ReviewInput(topics=("Staff", "Explanations", "Treatment", "Appointments"), note="short wait", sentiment="good"))
     assert "soft targets, not minimums" in _length_hint(ReviewInput(topics=("Staff",)))
 
