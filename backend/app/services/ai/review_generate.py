@@ -542,7 +542,7 @@ def validate_draft(text: str, inp: ReviewInput, *, language: str, style: str, bu
     for m in re.finditer(_FEELINGS, text, re.I):
         w = m.group().lower()
         if not _supported(w, given_l) and not _describes_topic(m, text, inp):
-            raise ReviewDraftRejected("adds a feeling the customer did not express")
+            raise ReviewDraftRejected("adds a feeling the customer did not express", detail=m.group())
 
     # What the business OFFERS is not something the customer said: its type ("physiotherapy" from "Physiotherapy clinic") and the services/products
     # the owner listed may not be stated as what this customer received unless the customer mentioned them.
@@ -552,13 +552,13 @@ def validate_draft(text: str, inp: ReviewInput, *, language: str, style: str, bu
             raise ReviewDraftRejected("states a service the customer did not mention")
     for m in re.finditer(_FLOURISH, text, re.I):
         if not _supported(m.group(), given_l):
-            raise ReviewDraftRejected("adds a summary or comparison the customer did not state")
+            raise ReviewDraftRejected("adds a summary or comparison the customer did not state", detail=m.group())
     for m in re.finditer(_QUALITIES, text, re.I):
         if not _supported(m.group(), given_l) and not _describes_topic(m, text, inp):
-            raise ReviewDraftRejected("adds a specific quality the customer did not state")
+            raise ReviewDraftRejected("adds a specific quality the customer did not state", detail=m.group())
     for m in re.finditer(_OUTCOMES, text, re.I):
         if not _supported(m.group(), given_l):
-            raise ReviewDraftRejected("claims a result the customer did not state")
+            raise ReviewDraftRejected("claims a result the customer did not state", detail=m.group())
 
     # The rating says how it was, never why: no reasons and no events the customer did not give.
     for pattern, what in ((_CAUSE, "a reason"), (_EVENT_CUES, "an event")):
@@ -645,7 +645,61 @@ _TRIMMABLE = re.compile(r"summary|feeling|praise|enthusiastic|quality|result")  
 _UNPROTECTED = {"exper", "visit", "servi", "quali", "value", "money", "time", "taken", "overa"}  # too generic to mean "this sentence is about a chosen topic"
 
 
-def _trim_unsupported(text: str, inp: ReviewInput, **validate_kwargs) -> str | None:
+def _protected_stems(inp: ReviewInput) -> set[str]:
+    """Word starts that show a piece of text is about a chosen topic or about the customer's own words, so it must not be deleted."""
+    mine = " ".join([*inp.topics, *inp.topic_alts, inp.free_text()]).lower()
+    return {w[:5] for w in re.findall(r"[a-z]{4,}", mine)} - _UNPROTECTED
+
+
+def _mentions(piece: str, stems: set[str]) -> bool:
+    return any(re.search(rf"\b{re.escape(p)}", piece.lower()) for p in stems)  # word STARTS ("disappointed" is not about "appointments")
+
+
+def _passes(text: str, inp: ReviewInput, soft_ok: bool, **validate_kwargs) -> bool:
+    """Does `text` pass every rule? `soft_ok` (the last attempt) also takes a text whose ONLY fault is reading like another customer's review."""
+    try:
+        validate_draft(text, inp, **validate_kwargs)
+    except ReviewTooSimilarError as exc:
+        return soft_ok and exc.soft
+    except ReviewDraftRejected:
+        return False
+    return True
+
+
+# The other half of the same habit: a wrap-up tacked on after a comma ("..., which made the visit better", "..., making it a nice experience overall").
+_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
+_WRAPUP_WORDS = r"\b(?:overall|better|worthwhile|a plus)\b"
+
+
+def _cut_wrapups(text: str, inp: ReviewInput) -> str:
+    """Delete wrap-up clauses the customer did not say. Deleting cannot add a claim; a clause that names a chosen topic or the customer's own words is kept. English only."""
+    given = inp.text().lower()
+    stems = _protected_stems(inp)
+
+    def drop(m: re.Match) -> str:
+        clause = m.group()
+        unsupported = any(not _supported(w.group(), given) for pattern in (_FLOURISH, _WRAPUP_WORDS) for w in re.finditer(pattern, clause, re.I))
+        return "" if unsupported and not _mentions(clause, stems) else clause
+
+    return _WRAPUP_CLAUSE.sub(drop, text)
+
+
+def _plain_punctuation(text: str) -> str:
+    """A semicolon or long dash marks a draft as machine-written, but it is punctuation, not a claim: rewrite the mark instead of losing the whole review."""
+    text = re.sub(r"\s*;\s*(\w)", lambda m: ". " + m.group(1).upper(), text)
+    text = re.sub(r"(?<=\d)\s*[–—]\s*(?=\d)", "-", text)
+    return re.sub(r"\s*[–—]\s*", ", ", text)
+
+
+def _salvage(text: str, inp: ReviewInput, *, soft_ok: bool, **validate_kwargs) -> str | None:
+    """What is left of a rejected English draft after deleting only the unsupported wrap-up, if that passes every rule; else None."""
+    cut = _cut_wrapups(text, inp)
+    if cut != text and _passes(cut, inp, soft_ok, **validate_kwargs):
+        return cut
+    return _trim_unsupported(cut, inp, soft_ok=soft_ok, **validate_kwargs)
+
+
+def _trim_unsupported(text: str, inp: ReviewInput, *, soft_ok: bool = False, **validate_kwargs) -> str | None:
     """The model's usual failure is a correct first sentence plus a flourish ("Overall, I liked my experience."). Deleting a sentence cannot add a
     claim, so: remove ONE sentence if the remainder passes every rule. A sentence that mentions a chosen topic or the customer's own words is never
     removed (that would silently drop what they asked to say), so those drafts still go back to the model. English only: Hindi sentence splitting
@@ -653,19 +707,15 @@ def _trim_unsupported(text: str, inp: ReviewInput, **validate_kwargs) -> str | N
     sentences = [s for s in re.split(r"(?<=[.!?])\s+", text.strip()) if s]
     if len(sentences) < 2:
         return None
-    mine = " ".join([*inp.topics, *inp.topic_alts, inp.free_text()]).lower()
-    protected = {w[:5] for w in re.findall(r"[a-z]{4,}", mine)} - _UNPROTECTED
+    protected = _protected_stems(inp)
     for i in range(len(sentences) - 1, -1, -1):
-        if any(re.search(rf"\b{re.escape(p)}", sentences[i].lower()) for p in protected):  # word STARTS ("disappointed" is not about "appointments")
+        if _mentions(sentences[i], protected):
             continue
         candidate = " ".join(sentences[:i] + sentences[i + 1:]).strip()
         if len(candidate) < 15:
             continue
-        try:
-            validate_draft(candidate, inp, **validate_kwargs)
+        if _passes(candidate, inp, soft_ok, **validate_kwargs):
             return candidate
-        except ReviewDraftRejected:
-            continue
     return None
 
 
@@ -707,6 +757,9 @@ def generate_review(provider: LLMProvider, inp: ReviewInput, *, language: str, s
                                                 location_name=location_name, previous=previous, retry_reason=hint, context_text=context_text, recent=recent, shape=shape),
                                 max_tokens=500, temperature=0.65)  # faithful rewriting, not creative writing; variety comes from the opening hint and earlier drafts
         text = _repair(_clean_output(raw), inp) if language == "en" else _clean_output(raw)
+        last = attempt == attempts - 1
+        if last and language in ("en", "hinglish"):  # no rewrite left to ask for
+            text = _plain_punctuation(text)
         if re.match(r"^\W*NEEDS[_ ]?MORE\b", text, re.I):  # the model judged the input too thin (_clean_output strips the underscore)
             raise NeedsMoreDetail()
         vkw = dict(language=language, style=style, business_name=business_name, location_terms=location_terms, previous=previous,
@@ -714,13 +767,13 @@ def generate_review(provider: LLMProvider, inp: ReviewInput, *, language: str, s
         try:
             validate_draft(text, inp, **vkw)
         except ReviewTooSimilarError as exc:
-            if not (allow_similar and exc.soft and attempt == attempts - 1):
+            if not (allow_similar and exc.soft and last):
                 stats["rejects_rules"] += 1
                 reason, hint, detail = exc.reason, f"{exc.reason}. Open with different words and build the sentences differently.", None
                 continue
             stats["similar_accepted"] = 1  # every faithfulness rule passed; the last attempt is kept rather than showing the customer nothing
         except ReviewDraftRejected as exc:
-            fixed = _trim_unsupported(text, inp, **vkw) if language == "en" and _TRIMMABLE.search(exc.reason) else None
+            fixed = _salvage(text, inp, soft_ok=allow_similar and last, **vkw) if language == "en" and _TRIMMABLE.search(exc.reason) else None
             if fixed is None:
                 stats["rejects_rules"] += 1
                 reason, hint, detail = exc.reason, (f"{exc.reason}: {exc.detail}" if exc.detail else exc.reason), exc.detail
@@ -728,6 +781,8 @@ def generate_review(provider: LLMProvider, inp: ReviewInput, *, language: str, s
                 continue
             text = fixed  # the unsupported sentence was deleted; what remains is checked again below by the fact-check like any other draft
             stats["trimmed"] = stats.get("trimmed", 0) + 1
+            if not _passes(text, inp, False, **vkw):
+                stats["similar_accepted"] = 1
         try:
             if fact_check:
                 unsupported = verify_grounded(provider, inp, text)
