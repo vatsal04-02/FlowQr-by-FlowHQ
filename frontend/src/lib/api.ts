@@ -71,6 +71,45 @@ export async function api<T = unknown>(path: string, opts: Opts = {}): Promise<T
   return data as T;
 }
 
+/** A POST that may answer with server-sent events (the review writer): `onSuggestion` for each one, resolving with the final body. A plain JSON answer works the same as api(). */
+export async function apiStream<T>(path: string, body: unknown, onSuggestion: (data: unknown) => void): Promise<T> {
+  const headers: Record<string, string> = { "Content-Type": "application/json", Accept: "text/event-stream, application/json" };
+  const token = csrfToken();
+  if (token) headers["X-CSRF-Token"] = token;
+  const lost = () => new ApiError(0, "Can't reach FlowQR right now. Check your connection and try again.");
+  forgetInFlight();
+  let res: Response;
+  try { res = await fetch(`${API_V1}${path}`, { method: "POST", headers, credentials: "include", body: JSON.stringify(body) }); }
+  catch { throw lost(); }
+  if (!res.headers.get("content-type")?.startsWith("text/event-stream") || !res.body) {
+    const data = await res.json().catch(() => undefined);
+    if (!res.ok) throw new ApiError(res.status, (data as { detail?: unknown } | undefined)?.detail ?? "Something went wrong. Please try again.");
+    return data as T;
+  }
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    let chunk: ReadableStreamReadResult<Uint8Array>;
+    try { chunk = await reader.read(); } catch { throw lost(); }
+    if (chunk.done) throw lost(); // ended without "done": interrupted
+    buffer += decoder.decode(chunk.value, { stream: true });
+    let end: number;
+    while ((end = buffer.indexOf("\n\n")) >= 0) {
+      const block = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      const name = /^event: (.*)$/m.exec(block)?.[1];
+      const raw = /^data: (.*)$/m.exec(block)?.[1];
+      if (!name || !raw) continue;
+      let data: unknown;
+      try { data = JSON.parse(raw); } catch { throw lost(); }
+      if (name === "suggestion") onSuggestion(data);
+      else if (name === "done") { forgetInFlight(); return data as T; }
+      else throw lost();
+    }
+  }
+}
+
 export const errorMessage = (e: unknown) => (e instanceof ApiError ? e.message : "Something went wrong. Please try again.");
 
 /** For endpoints that answer with a file (QR previews, bulk ZIPs). Failures are still JSON and become the same ApiError as api(). */

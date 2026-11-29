@@ -10,6 +10,7 @@ import time
 
 import certifi
 import httpx
+import json
 
 from app.services.ai.base import AIUnavailable
 
@@ -98,6 +99,53 @@ class OpenRouterProvider:
             raise AIUnavailable("AI service is rate limiting requests", code="rate_limited", retry_after=int(ra) if ra and ra.isdigit() else None)
         if s >= 400:
             raise AIUnavailable(f"AI service error ({s})", code="provider_error")
+
+    def stream(self, system: str, user: str, *, max_tokens: int = 600, temperature: float = 0.4, usage_out: dict | None = None):
+        """The same request as generate(), yielding text pieces as they arrive. Raises AIUnavailable on any failure, including a stream that stops before its end marker,
+        so a caller never mistakes half an answer for a whole one. `usage_out` receives this call's token counts."""
+        body = {"model": self.model, "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}], "max_tokens": max_tokens, "temperature": temperature,
+                "stream": True, "stream_options": {"include_usage": True}}
+        if self._disable_reasoning:
+            body["reasoning"] = {"enabled": False}
+        finished = False
+        try:
+            with self._http.stream("POST", self._endpoint, json=body, headers=self._headers(), timeout=self._timeout) as r:
+                if r.status_code >= 400:
+                    r.read()
+                    self._raise_for_status(r)
+                for line in r.iter_lines():
+                    if not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        finished = True
+                        break
+                    event = json.loads(data)
+                    if event.get("error"):
+                        raise AIUnavailable("AI service error", code="provider_error")
+                    usage = event.get("usage")
+                    if usage:
+                        tokens = {"prompt_tokens": int(usage.get("prompt_tokens") or 0), "completion_tokens": int(usage.get("completion_tokens") or 0)}
+                        self.usage["calls"] += 1
+                        self.usage["prompt_tokens"] += tokens["prompt_tokens"]
+                        self.usage["completion_tokens"] += tokens["completion_tokens"]
+                        self.usage["model"] = event.get("model") or self.model
+                        if usage_out is not None:
+                            usage_out.update(tokens)
+                    for choice in event.get("choices") or []:
+                        if choice.get("finish_reason") == "length":
+                            raise AIUnavailable("AI response was cut off", code="bad_response")
+                        piece = (choice.get("delta") or {}).get("content")
+                        if piece:
+                            yield piece
+        except httpx.TimeoutException as exc:
+            raise AIUnavailable("AI service timed out", code="timeout") from exc
+        except httpx.HTTPError as exc:
+            raise AIUnavailable("AI service could not be reached", code="provider_error") from exc
+        except ValueError as exc:
+            raise AIUnavailable("AI returned an unreadable response", code="bad_response") from exc
+        if not finished:
+            raise AIUnavailable("AI response stopped early", code="bad_response")
 
     def generate(self, system: str, user: str, *, max_tokens: int = 600, temperature: float = 0.4) -> str:
         body = {

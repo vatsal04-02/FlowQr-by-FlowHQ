@@ -49,7 +49,7 @@ def quota_exceeded(db: Session, tenant_id: uuid.UUID, kind: str | None = None) -
 
 def log_generation(db: Session, *, tenant_id, kind, provider, model, language, input_chars, output_chars, status,
                    started: float, location_id=None, card_id=None, error: str | None = None, usage: dict | None = None,
-                   stats: dict | None = None) -> None:
+                   stats: dict | None = None) -> AIGenerationLog:
     """`usage` is the provider's running total ({"prompt_tokens", "completion_tokens", "calls", "cost", "model"}), if it reports one.
     `stats` is generate_review's {"attempts", "rejects_rules", "rejects_factcheck"}. Failed and rejected attempts that still consumed
     tokens are logged with them. Never pass customer text here."""
@@ -58,7 +58,7 @@ def log_generation(db: Session, *, tenant_id, kind, provider, model, language, i
     cost = (used or {}).get("cost")
     if not cost and used:  # the provider reports no price (Gemini): estimate from the configured per-token prices, NULL when none is configured
         cost = estimate_cost(used["prompt_tokens"], used["completion_tokens"])
-    db.add(AIGenerationLog(
+    db.add(row := AIGenerationLog(
         tenant_id=tenant_id, location_id=location_id, card_id=card_id, kind=kind, provider=provider, model=(used or {}).get("model") or model,
         language=language, input_chars=input_chars, output_chars=output_chars, status=status,
         prompt_tokens=used["prompt_tokens"] if used else None, completion_tokens=used["completion_tokens"] if used else None,
@@ -66,6 +66,7 @@ def log_generation(db: Session, *, tenant_id, kind, provider, model, language, i
         rejects_factcheck=stats.get("rejects_factcheck"), cost_usd=round(cost, 6) if cost else None,
         error=(error or None) and error[:500], latency_ms=int((time.monotonic() - started) * 1000), created_at=utcnow(),
     ))
+    return row
 
 
 # =============================================================================================================================================
@@ -240,6 +241,31 @@ class MeteredProvider:
     def _snap(self) -> tuple[int, int, float]:
         u = getattr(self._inner, "usage", None) or {}
         return int(u.get("prompt_tokens") or 0), int(u.get("completion_tokens") or 0), float(u.get("cost") or 0)
+
+    @property
+    def can_stream(self) -> bool:
+        return callable(getattr(self._inner, "stream", None))
+
+    def stream(self, system: str, user: str, *, max_tokens: int = 600, temperature: float = 0.4):
+        """generate()'s budget check and ledger row for a streamed call. Defined here so that __getattr__ can never hand out an unmetered stream."""
+        try:
+            check_budget(tenant_id=self._tenant_id, kind=self._kind, est_input_tokens=max(1, (len(system) + len(user)) // 3), max_output_tokens=max_tokens, tenant_budget_usd=self._budget)
+        except BudgetExceeded as exc:
+            record_call(tenant_id=self._tenant_id, kind=self._kind, provider=self.name, model=self.model, input_tokens=0, output_tokens=0, cost_usd=None, status="blocked", error_code=exc.code)
+            raise
+        started, used, status, code = time.monotonic(), {}, "error", "interrupted"
+        self._calls += 1
+        try:
+            yield from self._inner.stream(system, user, max_tokens=max_tokens, temperature=temperature, usage_out=used)
+            status, code = "ok", None
+        except AIUnavailable as exc:
+            code = exc.code
+            raise
+        finally:
+            tin, tout = used.get("prompt_tokens"), used.get("completion_tokens")
+            record_call(tenant_id=self._tenant_id, kind=self._kind, provider=self.name, model=self.model, input_tokens=tin, output_tokens=tout, cost_usd=estimate_cost(tin, tout),
+                        status=status, error_code=code, latency_ms=int((time.monotonic() - started) * 1000), location_id=self._location_id, actor_user_id=self._actor,
+                        request_id=uuid.uuid4().hex, retry_count=self._calls - 1)
 
     def generate(self, system: str, user: str, *, max_tokens: int = 600, temperature: float = 0.4, json_mode: bool = False) -> str:
         est_in = max(1, (len(system) + len(user)) // 3)  # a conservative chars-per-token guess, used only for the pre-call worst case

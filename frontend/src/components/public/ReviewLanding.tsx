@@ -4,7 +4,7 @@ import clsx from "clsx";
 import { Check, ChevronDown, Clock, Copy, ExternalLink, Globe, Loader2, Pencil, PenLine, Plus, QrCode, RefreshCw, Sparkles, Star, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LandingFrame } from "@/components/review-growth/LandingFrame";
-import { api, ApiError } from "@/lib/api";
+import { api, apiStream, ApiError } from "@/lib/api";
 import { COPY, effectiveBrand, optionsOf, type Option, type Background, type Lang, type Rating, type Topic } from "@/lib/review-growth";
 
 interface Landing {
@@ -182,26 +182,39 @@ export default function ReviewLanding({ campaignId, via }: { campaignId: string;
     const before = textRef.current;
     const id = ++req.current;
     setLoading("refine"); setNotice(null); setAsk(false);
+    let streamed: string | null = null; // the first suggestion, shown while the rest is still being written
+    const early = (data: unknown) => {
+      const s = data as { text: string; session_id: string };
+      if (id !== req.current || streamed !== null || textRef.current !== before) return;
+      streamed = s.text;
+      setSession(s.session_id); sessionRef.current = s.session_id;
+      if (mine) setUndo(before); else setUndo(null);
+      setText(s.text); setAiText(s.text); setOrigin("refined"); setLoading(null);
+      performance.mark?.("review:first-suggestion");
+    };
     try {
+      performance.mark?.("review:request");
       let r: DraftResp | null = null;
       if (sessionRef.current) {
-        try { r = await post<DraftResp>(campaignId, "/refine", { session_id: sessionRef.current, rating, suggestions: picked, text: mine, language: lang }); }
+        try { r = await apiStream<DraftResp>(`/public/reviews/${campaignId}/refine`, { session_id: sessionRef.current, rating, suggestions: picked, text: mine, language: lang }, early); }
         catch (e) { if (!(e instanceof ApiError && (e.status === 404 || e.status === 410))) throw e; setSession(null); sessionRef.current = null; }
       }
-      if (!r) r = await post<DraftResp>(campaignId, "/generate", { mode: "ai", rating, suggestions: picked, text: mine, language: lang });
+      if (!r) r = await apiStream<DraftResp>(`/public/reviews/${campaignId}/generate`, { mode: "ai", rating, suggestions: picked, text: mine, language: lang }, early);
+      performance.mark?.("review:done");
       if (id !== req.current) return; // a newer change superseded this one
       if (r.session_id) { setSession(r.session_id); sessionRef.current = r.session_id; }
       if (r.ai_status === "ok" && r.draft) {
-        if (!replaceEdits && textRef.current !== before) { setAsk(true); return; } // they typed while we were writing: never overwrite
-        if (mine) setUndo(before); else setUndo(null);
-        setText(r.draft); setAiText(r.draft); setOptions(optionsOf(r)); setOrigin("refined"); setFollowUp(r.follow_up ?? null); setHandoff(null); trackCard("ai_assist");
+        if (!replaceEdits && streamed === null && textRef.current !== before) { setAsk(true); return; } // they typed while we were writing: never overwrite
+        if (streamed === null) { if (mine) setUndo(before); else setUndo(null); }
+        if (streamed === null || textRef.current === streamed) { setText(r.draft); setAiText(r.draft); } // an edit made after the first suggestion appeared is kept
+        setOptions(optionsOf(r)); setOrigin("refined"); setFollowUp(r.follow_up ?? null); setHandoff(null); trackCard("ai_assist");
         writtenKey.current = `${rating ?? ""}|${[...picked].sort().join(",")}|${lang}`; setLeft(r.remaining_drafts);
       } else if (r.ai_status === "needs_more") setNotice({ tone: "info", text: t.askMore });
       else if (r.ai_status === "rejected") setNotice({ tone: "error", text: t.rejected, retry: () => void refine(false) });
       else if (r.retryable) setNotice({ tone: "error", text: t.retryMsg, retry: () => void refine(false) });
       else setNotice({ tone: "info", text: t.aiDown });
     } catch (e) {
-      if (id !== req.current) return;
+      if (id !== req.current || streamed !== null) return; // a suggestion is already on screen and saved: a lost connection after it is not an error to show
       const s = e instanceof ApiError ? e.status : 0;
       if (s === 429) { setLeft(0); setNotice({ tone: "info", text: t.usedUp }); }
       else if (s === 403) setNotice({ tone: "info", text: t.aiBusy });

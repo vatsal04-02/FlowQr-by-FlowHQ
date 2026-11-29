@@ -4,12 +4,15 @@ tenant data beyond what the customer should see, and customer text only ever sto
 Customer flow: GET page -> POST generate (their words -> draft, or mode "manual") -> POST regenerate (optional) -> POST approve (customer's final
 text) -> POST redirect (record the click, return the Google link). We never post to Google. Every customer gets the same
 flow whatever rating or sentiment they give."""
+import json
+import logging
 import random
 import re
 import time
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -29,12 +32,13 @@ from app.services.ai.base import configured_identity
 from app.services.review_suggestions import SENTIMENTS, follow_up_for, meaning_of, merged_context
 from app.services.ai import health as ai_health
 from app.services.ai.review_generate import (
-    CLARIFY, RATING_SENTIMENT, NeedsMoreDetail, ReviewDraftRejected, ReviewInput, clean_field, generate_review, is_too_vague,
+    CLARIFY, RATING_SENTIMENT, NeedsMoreDetail, ReviewDraftRejected, ReviewInput, clean_field, fast_round, generate_review, is_too_vague,
 )
 from app.services.ai_usage import log_generation, metered, quota_exceeded
 from app.services.review_submit import SubmitRequest, SubmitUnavailable, provider_for
 
 router = APIRouter(prefix="/public/reviews", tags=["public"])
+log_ = logging.getLogger("flowqr.review")
 
 DISCLAIMER = "AI-assisted draft based only on what you told us. Read it, edit it so it is truly your own words, and only post it if it is accurate."
 _PUBLIC_ID = re.compile(r"^[A-Za-z0-9_-]{16,32}$")
@@ -258,7 +262,44 @@ def round_styles(base: str, allowed: list[str], n: int) -> list[str]:
     return ([base] + others + [base] * n)[:n]
 
 
-def _run_generation(db: Session, campaign, tenant, loc, session: ReviewSession, draft: ReviewDraft, *, ip: str, ua: str | None, refine: bool = False) -> dict:
+def _fast_enabled(tenant_id) -> bool:
+    chosen = {p.strip().lower() for p in (settings.review_fast_tenants or "").split(",") if p.strip()}
+    return "all" in chosen or str(tenant_id) in chosen
+
+
+def _event(name: str, data) -> str:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+
+def _sse(steps):
+    """Server-sent events: one "suggestion" per checked suggestion, then "done" with the same body the plain request returns. Only checked text is ever sent."""
+    try:
+        while True:
+            try:
+                item = next(steps)
+            except StopIteration as end:
+                yield _event("done", end.value)
+                return
+            yield _event("suggestion", item)
+    except Exception:  # noqa: BLE001 - the response has started, so the page is told in-band; no detail leaves the server
+        log_.exception("review stream failed")
+        yield _event("error", {})
+
+
+def _run_generation(request: Request, db: Session, campaign, tenant, loc, session: ReviewSession, draft: ReviewDraft, *, ip: str, ua: str | None, refine: bool = False):
+    """One pipeline, two ways of answering: a stream for a business on the fast path whose page asked for one, else the finished JSON."""
+    fast = _fast_enabled(tenant.id)
+    steps = _generation(db, campaign, tenant, loc, session, draft, ip=ip, ua=ua, refine=refine, fast=fast)
+    if fast and "text/event-stream" in request.headers.get("accept", ""):
+        return StreamingResponse(_sse(steps), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    while True:
+        try:
+            next(steps)
+        except StopIteration as end:
+            return end.value
+
+
+def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draft: ReviewDraft, *, ip: str, ua: str | None, refine: bool, fast: bool):
     """Ask the provider for a draft. A failure here never blocks the customer: they can write their own words. `refine`: the customer changed their stars,
     topics or words, so rewrite from the new inputs (no "must differ from the last draft" rule, and it does not use up their Regenerate allowance)."""
     started = time.monotonic()
@@ -281,7 +322,7 @@ def _run_generation(db: Session, campaign, tenant, loc, session: ReviewSession, 
 
     def log(status: str, error: str | None = None, out_chars: int = 0):
         name, model = (provider.name, provider.model) if provider else configured_identity()
-        log_generation(db, tenant_id=tenant.id, kind="review_generate", provider=name, model=model, language=session.language,
+        return log_generation(db, tenant_id=tenant.id, kind="review_generate", provider=name, model=model, language=session.language,
                        input_chars=len(inp.text()), output_chars=out_chars, status=status, started=started, location_id=loc.id, error=error,
                        usage=getattr(provider, "usage", None), stats=stats)  # a rejected draft still cost tokens
 
@@ -290,6 +331,18 @@ def _run_generation(db: Session, campaign, tenant, loc, session: ReviewSession, 
         svc.record_event(db, campaign, "generation_failed", ip=ip, ua=ua, session=session)
         db.commit()
         return _draft_payload(session, draft, ai_status=ai_status, message=message, retryable=retryable)
+
+    saved: list = []
+
+    def accept(shown: list[dict]) -> None:
+        """Save what the customer is about to see and count it once. Called before the first streamed suggestion leaves, so a dropped connection cannot make it free."""
+        draft.generated_content, draft.ai_assisted, draft.suggestions = shown[0]["text"], True, list(shown)  # [{"text", "lang"}] per suggestion of this round
+        draft.ai_writes = (draft.ai_writes or 0) + 1  # a version the customer actually received (a failed attempt never gets here)
+        saved.append(log("ok", None, len(shown[0]["text"])))
+        if first or not refine:  # a refinement after the first draft is neither a new draft nor a "Regenerate" in the numbers
+            draft.generation_count += 1
+            svc.record_event(db, campaign, "draft_generated" if first else "draft_regenerated", ip=ip, ua=ua, session=session)
+        db.commit()
 
     if quota_exceeded(db, tenant.id, "review_generate"):
         return fail("error", UNAVAILABLE_MESSAGE, "unavailable", "quota or subscription", False)
@@ -308,15 +361,34 @@ def _run_generation(db: Session, campaign, tenant, loc, session: ReviewSession, 
         def write(i: int, prior: tuple[str, ...], **kw) -> str:
             return generate_review(provider, inp, style=styles[i], previous=prior, shape=start + i if n > 1 else None, **{**common, "language": langs[i]}, **kw)
 
-        try:
+        shown: list[dict] = []
+        prepared_ms, first_ms = int((time.monotonic() - started) * 1000), None
+        tried_fast = fast and provider.can_stream
+        if tried_fast:
+            try:
+                for body, lang in fast_round(provider, inp, languages=langs, styles=styles, shape=start, previous=previous, stats=stats,
+                                             **{k: v for k, v in common.items() if k != "language"}):
+                    shown.append({"text": body, "lang": lang})
+                    if len(shown) == 1:
+                        first_ms = int((time.monotonic() - started) * 1000)
+                        accept(shown)
+                    yield {"text": body, "lang": lang, "session_id": session.session_identifier}
+            except NeedsMoreDetail:
+                raise
+            except AIUnavailable:
+                if not shown:
+                    raise
+        if not shown:
+          try:
             text = write(0, previous, stats=stats, allow_similar=True)
-        except ReviewDraftRejected:
+          except ReviewDraftRejected:
             if langs[0] != "hinglish":
                 raise
             langs[0] = session.language  # a Hinglish first suggestion that cannot be written faithfully is replaced by one in the customer's own language, never by an error
             text = write(0, previous, stats=stats, allow_similar=True)
-        shown = [{"text": text, "lang": langs[0]}]
-        for i in range(1, n):  # the extra suggestion is a bonus: if it cannot be written faithfully AND differently the customer simply sees one, never an error
+        if not shown:
+            shown = [{"text": text, "lang": langs[0]}]
+        for i in range(1, 1 if tried_fast else n):  # the fast path already had its extras from the one call, and does not pay for more  # the extra suggestion is a bonus: if it cannot be written faithfully AND differently the customer simply sees one, never an error
             try:
                 extra = write(i, (*previous, *(e["text"] for e in shown)), stats={}, allow_similar=True, max_attempts=2)  # a bonus: not worth a third paid attempt. It must still differ from the first and copy nobody
             except (NeedsMoreDetail, ReviewDraftRejected):
@@ -338,13 +410,16 @@ def _run_generation(db: Session, campaign, tenant, loc, session: ReviewSession, 
         return fail("error", UNAVAILABLE_MESSAGE, "unavailable", f"{exc.code}: {exc}", exc.code in RETRYABLE)
 
     ai_health.clear()
-    draft.generated_content, draft.ai_assisted, draft.suggestions = text, True, shown  # [{"text", "lang"}] per suggestion of this round
-    draft.ai_writes = (draft.ai_writes or 0) + 1  # a version the customer actually received (a failed attempt never gets here)
-    log("ok", None, len(text))
-    if first or not refine:  # a refinement after the first draft is neither a new draft nor a "Regenerate" in the numbers
-        draft.generation_count += 1
-        svc.record_event(db, campaign, "draft_generated" if first else "draft_regenerated", ip=ip, ua=ua, session=session)
-    db.commit()
+    if saved:  # streamed: add the later suggestions and the token counts, which arrive at the end of the stream
+        draft.suggestions = list(shown)
+        used = getattr(provider, "usage", None) or {}
+        if used.get("calls"):
+            saved[0].prompt_tokens, saved[0].completion_tokens, saved[0].model_calls = used["prompt_tokens"], used["completion_tokens"], used["calls"]
+        db.commit()
+    else:
+        accept(shown)
+    log_.info("review_timing fast=%s prepared_ms=%s first_suggestion_ms=%s total_ms=%s calls=%s", tried_fast, prepared_ms, first_ms,
+              int((time.monotonic() - started) * 1000), (getattr(provider, "usage", None) or {}).get("calls"))
     out = _draft_payload(session, draft, ai_status="ok")
     # One optional question, only when they gave very little (a single topic, no words). The draft is already written: answering is never required.
     out["follow_up"] = follow_up_for([t.id for t in chosen], session.rating, session.language, inp.free_text())
@@ -406,7 +481,7 @@ def generate(public_id: str, body: GenerateIn, request: Request, db: Session = D
                                      manual=manual, ip=ip, ua=ua)
     if manual:
         return _draft_payload(session, draft, ai_status="manual")
-    return _run_generation(db, campaign, tenant, loc, session, draft, ip=ip, ua=ua)
+    return _run_generation(request, db, campaign, tenant, loc, session, draft, ip=ip, ua=ua)
 
 @router.post("/{public_id}/regenerate")
 def regenerate(public_id: str, body: RegenerateIn, request: Request, db: Session = Depends(public_db)):
@@ -424,7 +499,7 @@ def regenerate(public_id: str, body: RegenerateIn, request: Request, db: Session
         session.style = body.style
     if body.language and body.language in merged_context(tenant, loc).languages:
         session.language = body.language
-    return _run_generation(db, campaign, tenant, loc, session, draft, ip=ip, ua=ua)
+    return _run_generation(request, db, campaign, tenant, loc, session, draft, ip=ip, ua=ua)
 
 
 @router.post("/{public_id}/refine")
@@ -458,7 +533,7 @@ def refine(public_id: str, body: RefineIn, request: Request, db: Session = Depen
     if started:
         started.rating = body.rating  # the distribution counts the rating they ended with, not the first star they tapped
     db.commit()
-    return _run_generation(db, campaign, tenant, loc, session, draft, ip=ip, ua=ua, refine=True)
+    return _run_generation(request, db, campaign, tenant, loc, session, draft, ip=ip, ua=ua, refine=True)
 
 
 @router.post("/{public_id}/approve", dependencies=[Depends(limit_by_ip("rapprove", 60, 60))])
