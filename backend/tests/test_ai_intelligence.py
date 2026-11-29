@@ -4,6 +4,8 @@ import json
 
 import pytest
 
+from tests.conftest import owner_exec
+
 from app.services.ai import outcomes
 from tests.conftest import owner_query
 from tests.test_agent import add_review, ai, set_ai, tasks  # noqa: F401
@@ -17,6 +19,14 @@ REPLY_A_EDITED = REPLY_A.replace("Please call the clinic", "Please do call the c
 REPLY_REWRITE = "Sorry about the delay. Phone us on the clinic number and ask for the manager; we will look into the timing together and fix our process."
 POST_TEXT = ("Do you really need a doctor's referral to see a physiotherapist? For a first assessment, no. Call the clinic, tell us where it hurts, and we will find a time that fits "
              "your work day.")
+
+
+@pytest.fixture(autouse=True)
+def paid_plan(request):
+    """These tests are about what the AI features record, not about the free trial's limits (those have their own tests), so their business is on a paid plan."""
+    if "connected" in request.fixturenames:
+        request.getfixturevalue("connected")
+        owner_exec("UPDATE subscriptions SET status='active', plan='growth', review_generations=300, review_replies=300")
 
 
 def review_id(biz, gid_, **kw):

@@ -87,8 +87,7 @@ def test_dictionary_edits_are_validated_and_versioned(tmp_path):
     st.edit_dictionary("retire", path, phrase=good["phrase"])
 
 
-@pytest.mark.parametrize("text", ["I was pleasantly surprised by the product range.", "I found the product range to be quite diverse.", "There are many different products there.",
-                                  "The product range is appealing."])
+@pytest.mark.parametrize("text", ["I was pleasantly surprised by the product range.", "There are many different products there.", "I enjoyed browsing the product range."])
 def test_wording_seen_to_add_something_is_refused(text):
     assert run(Model(text))[0] == []
 
@@ -98,3 +97,43 @@ def test_a_natural_word_for_the_topic_counts_and_the_writer_is_told_which(monkey
     model = Model("The selection is good.\n###\nGood collection here, I think.")
     out = [t for t, _ in fast_round(model, inp, languages=["en", "en"], styles=["natural", "short"], business_name="Shop", variety_key="t2", stats={})]
     assert len(out) == 2 and "product, range, selection, collection" in model.seen[0][1]
+
+
+@pytest.mark.parametrize("draft,kept", [("The product range is modern and appealing.", "The product range is good."),
+                                        ("An impressive product range here.", "A good product range here."),
+                                        ("A great selection of products here.", "A good selection of products here."),
+                                        ("The product range was good, offering a nice variety of options.", "The product range was good.")])
+def test_an_unchosen_describing_word_is_made_plain_instead_of_losing_the_suggestion(draft, kept):
+    assert run(Model(draft))[0] == [kept]
+
+
+def test_a_negative_review_is_never_turned_positive():
+    from app.services.ai.review_generate import _plain_words
+
+    bad = ReviewInput(rating=2, sentiment="not_good", topics=("Product range",))
+    assert _plain_words("The product range was not modern.", bad) == "The product range was not modern."
+
+
+def test_the_writer_is_told_which_describing_words_are_accepted():
+    model = Model("The product range is good.")
+    run(model)
+    assert "only describing words allowed in English: good, nice, really good" in model.seen[0][1]
+
+
+@pytest.mark.parametrize("text", ["I enjoyed looking at the selection of the product range.", "The product range was nice to see."])
+def test_activity_nobody_mentioned_is_refused(text):
+    assert run(Model(text))[0] == []
+
+
+def test_an_english_round_is_shown_no_hindi_and_the_short_reviews_already_written():
+    inp = ReviewInput(rating=5, sentiment="good", topics=("Product range",), topic_hi=("प्रोडक्ट की रेंज",))
+    model = Model("The product range is good.")
+    list(fast_round(model, inp, languages=["en", "en"], styles=["natural", "short"], business_name="Shop", variety_key="t3", stats={},
+                    recent=("Mujhe yeh product range achi lagi.", "The range here is good.")))
+    prompt = model.seen[0][1]
+    assert "प्रोडक्ट" not in prompt and "Mujhe" not in prompt and "do not write them again: The range here is good." in prompt
+
+
+def test_one_tapped_topic_is_never_asked_for_a_few_word_note():
+    assert all(s.id != "short" for _ in range(30) for s in st.choose_shapes("t4", 2, 1))
+

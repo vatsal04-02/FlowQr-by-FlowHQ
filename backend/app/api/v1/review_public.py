@@ -34,7 +34,7 @@ from app.services.ai import health as ai_health
 from app.services.ai.review_generate import (
     CLARIFY, RATING_SENTIMENT, NeedsMoreDetail, ReviewDraftRejected, ReviewInput, clean_field, fast_round, generate_review, is_too_vague,
 )
-from app.services.ai_usage import log_generation, metered, quota_exceeded
+from app.services.ai_usage import estimate_cost, log_generation, metered, quota_exceeded
 from app.services.review_submit import SubmitRequest, SubmitUnavailable, provider_for
 
 router = APIRouter(prefix="/public/reviews", tags=["public"])
@@ -415,6 +415,7 @@ def _generation(db: Session, campaign, tenant, loc, session: ReviewSession, draf
         used = getattr(provider, "usage", None) or {}
         if used.get("calls"):
             saved[0].prompt_tokens, saved[0].completion_tokens, saved[0].model_calls = used["prompt_tokens"], used["completion_tokens"], used["calls"]
+            saved[0].cost_usd = used.get("cost") or estimate_cost(used["prompt_tokens"], used["completion_tokens"])
         db.commit()
     else:
         accept(shown)

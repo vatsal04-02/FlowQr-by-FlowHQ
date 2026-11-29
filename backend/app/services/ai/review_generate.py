@@ -11,7 +11,7 @@ and nothing is ever posted for them.
 import difflib
 import random
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.core.config import settings
 from app.services.ai import review_style
@@ -381,7 +381,7 @@ _FLOURISH = (r"\b(overall|all in all|in summary|in conclusion|on the whole|to su
              r"|कुल मिलाकर|सब कुछ|सभी कुछ|उम्मीद|यादगार|संतुष्टि|मेरा अनुभव|यह अनुभव|इस अनुभव|यहाँ का अनुभव|यहां का अनुभव|अच्छा अनुभव|अनुभव (?:अच्छा|अच्छी|पसंद|रहा)")
 # How MUCH there was is a fact only the customer has: a tapped "Product range" does not say there was plenty of it.
 _AMOUNT = (r"\b(plenty|(?:wide|huge|large|vast|broad) (?:range|variety|selection|choice|collection)|lots? of|a lot of|so many|many (?:options|choices|items|products|models)|numerous|"
-           r"options to choose|to choose from|diverse|many different|various|all the choices|bahut saare|bahut sare)\b|बहुत सारे|कई विकल्प|कई ऑप्शन|ढेर सारे")
+           r"options to choose|to choose from|diverse|many different|various|all the choices|variety of options|options available|bahut saare|bahut sare)\b|बहुत सारे|कई विकल्प|कई ऑप्शन|ढेर सारे")
 # The same claim in English and in Hindi, so a customer who wrote "friendly staff" and asked for Hindi is not rejected for "दोस्ताना", and a
 # customer who wrote "दोस्ताना" and asked for English is not rejected for "friendly". (english stems, hindi stems)
 _PAIRS = (
@@ -408,7 +408,7 @@ def _supported(word: str, given_l: str) -> bool:
 _NEGATION = re.compile(r"(?:\bnot|n't|\bnever|\bno|\bwithout|\bhardly|\bneither|\bnor|short of|\black\w*)\W+(?:\w+\W+){0,3}$", re.I)
 # The rating says HOW it was, never WHY. A reason ("because we waited") or a specific event the customer did not state is an invention, in either direction.
 _CAUSE = r"\b(because|due to|owing to|as a result|which is why|that'?s why|the reason)\b"
-_EVENT_CUES = (r"\b(brows\w*|explor(?:e|ed|ing)|looking around|looked around|waited|long wait|too long|took forever|waiting (?:a )?long|delay(?:ed)?|slow|rude|dirty|unclean|messy|ignored|nobody|no ?one|overcharg\w*|"
+_EVENT_CUES = (r"\b(look(?:ing|ed) (?:at|through|around)|enjoyed (?:looking|checking|seeing)|nice to see|brows\w*|explor(?:e|ed|ing)|looking around|looked around|waited|long wait|too long|took forever|waiting (?:a )?long|delay(?:ed)?|slow|rude|dirty|unclean|messy|ignored|nobody|no ?one|overcharg\w*|"
                r"crowded|noisy|refund|mistake|careless|unprofessional|rushed|late|on time|punctual\w*|hassle|(?:didn't|did not|never) have (?:any )?(?:issues?|problems?|trouble)|(?:no|without any) (?:issues?|problems?))\b")
 # An opinion against a positive rating ("not good", "poor") that the customer did not give.
 _NEGATIVE_OPINION = r"\b(not (?:good|great|happy|satisfied|fine|up to)|n't (?:good|great|happy|satisfied|fine)|poor(?:ly)?|bad(?:ly)?|unhappy|dissatisfied|unsatisfied|unsatisfactory|terrible|awful|disappoint\w*)\b"
@@ -695,7 +695,7 @@ def _passes(text: str, inp: ReviewInput, soft_ok: bool, **validate_kwargs) -> bo
 
 
 # The other half of the same habit: a wrap-up tacked on after a comma ("..., which made the visit better", "..., making it a nice experience overall").
-_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
+_WRAPUP_CLAUSE = re.compile(r",\s*(?:which|making|so|offering)\b[^.!?,;]*(?=[.!?;]|$)", re.I)
 _WRAPUP_WORDS = r"\b(?:overall|better|worthwhile|a plus)\b"
 
 
@@ -706,7 +706,7 @@ def _cut_wrapups(text: str, inp: ReviewInput) -> str:
 
     def drop(m: re.Match) -> str:
         clause = m.group()
-        unsupported = any(not _supported(w.group(), given) for pattern in (_FLOURISH, _WRAPUP_WORDS) for w in re.finditer(pattern, clause, re.I))
+        unsupported = any(not _supported(w.group(), given) for pattern in (_FLOURISH, _WRAPUP_WORDS, _AMOUNT) for w in re.finditer(pattern, clause, re.I))
         return "" if unsupported and not _mentions(clause, stems) else clause
 
     return _WRAPUP_CLAUSE.sub(drop, text)
@@ -851,6 +851,26 @@ def generate_review(provider: LLMProvider, inp: ReviewInput, *, language: str, s
 
 
 # ---------------------------------------------------------------------------------------------------------------------------- one streamed call for a whole round
+_NOT_SWAPPABLE = {"patient", "detail"}  # also nouns or verbs: swapping them could break the sentence
+
+
+def _plain_words(text: str, inp: ReviewInput) -> str:
+    """For a positive review: replace a describing word nobody chose ("modern", "appealing", "impressive") with "good". It can only say LESS than the draft did. The result is validated like any other."""
+    if inp.sentiment != "good":
+        return text
+    given = inp.text().lower()
+
+    def swap(m: re.Match) -> str:
+        word = m.group().lower()
+        adverb = word.endswith("ly") and word not in ("friendly", "lovely")
+        if adverb or not word.isascii() or word in _NOT_SWAPPABLE or _supported(word, given) or _describes_topic(m, text, inp):
+            return m.group()
+        return "Good" if m.group()[0].isupper() else "good"
+
+    text = re.sub(_QUALITIES, swap, text, flags=re.I)
+    text = re.sub(r"\b(impressive|great|excellent)\b", lambda m: m.group() if m.group().lower() in given else ("Good" if m.group()[0].isupper() else "good"), text, flags=re.I)
+    text = re.sub(r"\b([Aa])n (?=good\b)", r"\1 ", text)
+    return re.sub(r"\bgood(?:,? and| ,) good\b", "good", text, flags=re.I)
 SPLIT_LINE = "###"
 
 
@@ -892,8 +912,12 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
         shapes = review_style.choose_shapes(variety_key or business_name, n, len(inp.topics))
         n = len(shapes)
         system, temperature = review_style.SYSTEM, 0.75
-        prompt = review_style.build_prompt(answers=_answers_block(inp), sentiment=inp.sentiment, business=business_name, category_label=category_label or category or "local business",
-                                           shapes=shapes, language_rules=[LANGUAGE_RULE[lang] for lang in languages[:n]], languages=languages[:n], separator=SPLIT_LINE, history=recent,
+        english_only = all(lang == "en" for lang in languages[:n])
+        prompt = review_style.build_prompt(answers=_answers_block(replace(inp, topic_hi=()) if english_only else inp), sentiment=inp.sentiment, business=business_name, category_label=category_label or category or "local business",
+                                           shapes=shapes, language_rules=[LANGUAGE_RULE[lang] for lang in languages[:n]], languages=languages[:n], separator=SPLIT_LINE,
+                                           history=tuple(t for t in recent if not (_DEVANAGARI.search(t) or re.search(_ROMAN_HINDI, t, re.I))) if english_only else recent,
+                                           describing=tuple(dict.fromkeys(({"good": ("good", "nice", "really good"), "okay": ("okay", "fine", "decent"), "not_good": ("not good",)}.get(inp.sentiment, ())
+                                                                           + (inp.topic_ok if inp.sentiment == "good" else ())))),
                                            topic_words=tuple(dict.fromkeys(w for w in re.findall(r"[a-z]{4,}", " ".join([*inp.topics, *inp.topic_alts]).lower()) if w not in _STOP)))
         if previous:
             prompt += "\nThis customer already saw these; write something clearly different: " + " | ".join(previous[-3:])
@@ -908,7 +932,7 @@ def fast_round(provider: LLMProvider, inp: ReviewInput, *, languages: list[str],
         if lang != "hi":
             text = _plain_punctuation(text)
         if lang == "en":
-            text = _repair(text, inp)
+            text = _plain_words(_repair(text, inp), inp)
         if re.match(r"^\W*NEEDS[_ ]?MORE\b", text, re.I):
             if not shown:
                 raise NeedsMoreDetail()

@@ -58,7 +58,7 @@ class Shape:
 
 
 SHAPES = (
-    Shape("short", "thing", "A very short note, 4 to 8 words. A fragment is fine. Do not use 'I'."),
+    Shape("short", "thing", "A very short note, 4 to 8 words. A fragment is fine. Do not use 'I'.", min_topics=2),
     Shape("thing_first", "thing", "One plain sentence that starts with the thing itself, not with 'I' or the business name."),
     Shape("opinion_first", "opinion", "One sentence that starts with the opinion word, then names what it is about."),
     Shape("first_person", "me", "One sentence that starts with 'I' or 'My' and uses an everyday verb other than liked, happy, pleased or impressed."),
@@ -128,7 +128,7 @@ DIRECTION = {"good": "Positive. Say so in your own words, mildly.", "okay": "Neu
 
 
 def build_prompt(*, answers: str, sentiment: str | None, business: str, category_label: str, shapes: list[Shape], language_rules: list[str], languages: list[str],
-                 separator: str, history: tuple[str, ...] = (), topic_words: tuple[str, ...] = ()) -> str:
+                 separator: str, history: tuple[str, ...] = (), topic_words: tuple[str, ...] = (), describing: tuple[str, ...] = ()) -> str:
     lines = [f"Business (background only, never evidence of what happened): {business}, {category_label}.", answers, f"Direction: {DIRECTION.get(sentiment, DIRECTION[None])}", ""]
     n = len(shapes)
     layout = f"\n{separator}\n".join(f"<review {i + 1}>" for i in range(n))
@@ -138,9 +138,14 @@ def build_prompt(*, answers: str, sentiment: str | None, business: str, category
         lines.append("They must differ in how they open, how long they are and which words they use, not just in synonyms.")
     if topic_words and "en" in languages:
         lines.append("Every English review must use at least one of these words, or it is thrown away: " + ", ".join(topic_words))
+    if describing and "en" in languages:
+        lines.append("The only describing words allowed in English: " + ", ".join(describing) + ". Any other one gets the review thrown away; vary the sentence, not the adjective.")
     openings = used_openings(history)
     if openings:
         lines.append("Recent reviews of this business began like this; begin differently: " + " / ".join(openings))
+    short = list(dict.fromkeys(t for t in reversed(history) if len(t.split()) <= 8))[:6]
+    if short:
+        lines.append("Already written word for word, so do not write them again: " + " | ".join(short))
     worn = [e["phrase"] for lang in dict.fromkeys(languages) for e in entries(lang)][:PROMPT_PHRASES]
     if worn:
         lines.append("Worn-out wording to avoid, along with close variants of it: " + "; ".join(worn))
